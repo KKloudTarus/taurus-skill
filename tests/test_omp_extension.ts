@@ -65,6 +65,7 @@ describe("OMP Taurus extension", () => {
         );
 
         expect(result).toMatchObject({ block: true });
+        expect(result?.reason).toContain("AGENTS.md");
     });
 
     test("blocks missing Bash input and ignores non-Bash calls", async () => {

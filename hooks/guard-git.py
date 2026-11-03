@@ -36,7 +36,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shellscan  # noqa: E402
 
-PRIVATE_PATHS = ("CLAUDE.md", "AGENTS.md", ".claude", ".mcp.json", ".codex", ".omp")
+PRIVATE_PATHS = ("CLAUDE.md", "AGENTS.md", ".claude", ".mcp.json", ".codex", ".omp", ".agents")
 
 ATTRIBUTION_PATTERNS = (
     re.compile(r"co-authored-by:.*(claude|anthropic|noreply@anthropic)", re.I),
@@ -618,14 +618,19 @@ def pushed_private(root: str, args: list[str]) -> list[str]:
     for ref in refs:
         if not ref or ref == ".":
             continue
-        names = git_out(["-C", root, "log", "--name-only", "--format=", ref,
+        # Only the commits being sent count, as in githooks/pre-push, so a private
+        # path the remote already tracks and these commits leave alone does not
+        # block. --cc makes a merge commit list the paths it introduces; plain
+        # --name-only prints none for a merge.
+        names = git_out(["-C", root, "log", "--name-only", "--cc", "--format=", ref,
                          f"--not", f"--remotes={remote}"])
         if names is None:
-            names = git_out(["-C", root, "log", "--name-only", "--format=", "-n", "200", ref],
-                            required=True)
+            # The range could not be computed, so judge recent history and the tip.
+            names = git_out(["-C", root, "log", "--name-only", "--cc", "--format=",
+                             "-n", "200", ref], required=True)
+            hits.extend(tracked_private(root, ref))
         if names:
             hits.extend(touches_private(names.splitlines()))
-        hits.extend(tracked_private(root, ref))
     return hits
 
 

@@ -78,6 +78,7 @@ def desired_files() -> dict[str, Path]:
         (ROOT / "skills" / "taurus", PurePosixPath(".omp/skills/taurus"), frozenset({".md"})),
         (ROOT / "compat" / "omp" / "skills", PurePosixPath(".omp/skills"), frozenset({".md"})),
         (ROOT / "compat" / "omp" / "agents", PurePosixPath(".omp/agents"), frozenset({".md"})),
+        (ROOT / "compat" / "omp" / "commands", PurePosixPath(".omp/commands"), frozenset({".md"})),
         (ROOT / "hooks", PurePosixPath(".omp/taurus/hooks"), frozenset({".py"})),
         (ROOT / "agents", PurePosixPath(".omp/taurus/agents"), frozenset({".md"})),
         (ROOT / "commands", PurePosixPath(".omp/taurus/commands"), frozenset({".md"})),
@@ -109,11 +110,12 @@ def is_safe_managed_path(value: object) -> bool:
     if not isinstance(value, str) or not value or "\\" in value or ":" in value:
         return False
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if value != path.as_posix() or path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
         return False
     allowed = (
         value.startswith(".omp/skills/"),
         value.startswith(".omp/agents/"),
+        value.startswith(".omp/commands/"),
         value == ".omp/extensions/taurus.ts",
         value.startswith(".omp/taurus/"),
     )
@@ -204,7 +206,7 @@ def read_rules(project: Path) -> tuple[Path, str, tuple[int, int, str] | None]:
     if not os.path.lexists(rules_path):
         return rules_path, "", None
     require_regular(rules_path, "OMP RULES.md")
-    text = rules_path.read_text(encoding="utf-8")
+    text = rules_path.read_bytes().decode("utf-8")
     return rules_path, text, managed_block(text, rules_path)
 
 
@@ -274,7 +276,7 @@ def atomic_write(path: Path, content: bytes) -> None:
 
 def write_rules(path: Path, existing: str, old: tuple[int, int, str] | None, block: str) -> None:
     if old is None:
-        updated = (existing.rstrip() + "\n\n" if existing.strip() else "") + block
+        updated = existing + block
     else:
         updated = existing[:old[0]] + block + existing[old[1]:]
     atomic_write(path, updated.encode("utf-8"))
@@ -283,13 +285,7 @@ def write_rules(path: Path, existing: str, old: tuple[int, int, str] | None, blo
 def remove_rules(path: Path, existing: str, old: tuple[int, int, str] | None) -> None:
     if old is None:
         return
-    updated = existing[:old[0]].rstrip()
-    tail = existing[old[1]:].lstrip("\n")
-    if updated and tail:
-        updated += "\n\n"
-    updated += tail
-    if updated:
-        updated += "\n"
+    updated = existing[:old[0]] + existing[old[1]:]
     atomic_write(path, updated.encode("utf-8"))
 
 

@@ -23,8 +23,9 @@ specific paths, invocation syntax, tool names, and execution assumptions.
 
 - Load the router with `/skill:taurus`, or use `/skill:taurus-deliver`,
   `/skill:taurus-verify`, `/skill:taurus-panel`, `/skill:taurus-ship`, and
-  `/skill:taurus-style` followed by the task or scope. These are skills, not the
-  built-in OMP `/verify` command or client-specific slash-command templates.
+  `/skill:taurus-style` followed by the task or scope. Native `/deliver`, `/verify`,
+  `/panel`, `/ship`, and `/style` are aliases for these workflow skills. If an OMP
+  version reserves an alias as a built-in, use the `/skill:taurus-*` form instead.
 - The orchestrator coordinates: inspect scope, select the tier, delegate
   implementation to the user's executor agent (or OMP's generic task agent),
   schedule verification, and reconcile evidence. Executors make code changes.
@@ -64,5 +65,5 @@ installer does not enable machine-wide Git hooks. Existing Git hooks continue to
 apply independently. Do not claim all shell execution or Git writes are enforced.
 
 Use native OMP tools rather than another client's tool names. Do not add AI
-attribution, commit local `.omp/` state, or infer authorization for publishing,
+attribution, commit local `.omp/` or `.agents/` state, or infer authorization for publishing,
 merging, deployment, dependency installation, or other external actions.

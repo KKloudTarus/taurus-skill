@@ -196,6 +196,16 @@ class TestPreCommitHook(HookTestCase):
         git(self.repo, "add", "-f", ".omp/models.yml", check=True)
         self.assertRejected(self.commit("chore: settings"), "local agent config")
 
+    def test_rejects_staged_nested_agents_directory(self):
+        self.write("nested/.agents/skills/local.md", "private\n")
+        git(self.repo, "add", "-f", "nested/.agents/skills/local.md", check=True)
+        self.assertRejected(self.commit("chore: settings"), ".agents")
+
+    def test_accepts_similarly_named_public_path(self):
+        self.write(".agents-notes", "public\n")
+        git(self.repo, "add", ".agents-notes", check=True)
+        self.assertAccepted(self.commit("docs: add notes"))
+
     def test_accepts_a_clean_tree(self):
         self.write("src.py", "x = 1\n")
         git(self.repo, "add", "src.py", check=True)
@@ -204,7 +214,9 @@ class TestPreCommitHook(HookTestCase):
     def test_source_repo_may_commit_its_own_config(self):
         self.write(".taurus-skill-source", "")
         self.write("CLAUDE.md", "rules\n")
-        git(self.repo, "add", "-f", "CLAUDE.md", ".taurus-skill-source", check=True)
+        self.write(".agents/skills/team.md", "team settings\n")
+        git(self.repo, "add", "-f", "CLAUDE.md", ".agents/skills/team.md",
+            ".taurus-skill-source", check=True)
         self.assertAccepted(self.commit("docs: add guidance"))
 
 
@@ -231,6 +243,36 @@ class TestPrePushHook(HookTestCase):
         self.assertRejected(git(self.repo, "push", "-q", "origin", "main"),
                             "local agent config")
 
+    def test_rejects_deleted_agents_directory_in_pushed_history(self):
+        self.add_remote()
+        self.write("nested/.agents/skills/local.md", "private\n")
+        git(self.repo, "add", "-f", "nested/.agents/skills/local.md", check=True)
+        self.force_commit("chore: settings")
+        git(self.repo, "rm", "-q", "--cached", "nested/.agents/skills/local.md",
+            check=True)
+        self.force_commit("chore: stop tracking settings")
+        self.assertRejected(git(self.repo, "push", "-q", "origin", "main"), ".agents")
+
+    def test_accepts_clean_push_when_remote_already_tracks_agents_directory(self):
+        self.add_remote()
+        self.write(".agents/skills/team.md", "team settings\n")
+        git(self.repo, "add", "-f", ".agents/skills/team.md", check=True)
+        self.force_commit("chore: team settings")
+        self.assertAccepted(git(self.repo, "push", "-q", "--no-verify", "origin", "main"))
+        self.write("src.py", "x = 1\n")
+        git(self.repo, "add", "src.py", check=True)
+        self.commit("feat: add src", check=True)
+        self.assertAccepted(git(self.repo, "push", "-q", "origin", "main"))
+
+    def test_source_repo_may_push_its_own_agents_directory(self):
+        self.add_remote()
+        self.write(".taurus-skill-source", "")
+        self.write(".agents/skills/team.md", "team settings\n")
+        git(self.repo, "add", "-f", ".taurus-skill-source", ".agents/skills/team.md",
+            check=True)
+        self.commit("chore: team settings", check=True)
+        self.assertAccepted(git(self.repo, "push", "-q", "origin", "main"))
+
     def test_rejects_a_push_of_a_side_branch(self):
         self.add_remote()
         git(self.repo, "checkout", "-q", "-b", "leak", check=True)
@@ -239,6 +281,25 @@ class TestPrePushHook(HookTestCase):
         self.force_commit("chore: notes")
         git(self.repo, "checkout", "-q", "main", check=True)
         self.assertRejected(git(self.repo, "push", "-q", "origin", "leak:main"))
+
+    def test_rejects_a_merge_commit_that_adds_private_paths(self):
+        """Plain `git log --name-only` prints nothing for a merge commit."""
+        self.add_remote()
+        self.assertAccepted(git(self.repo, "push", "-q", "origin", "main"))
+        git(self.repo, "checkout", "-q", "-b", "side", check=True)
+        self.write("side.txt", "s\n")
+        git(self.repo, "add", "side.txt", check=True)
+        self.commit("feat: side", check=True)
+        git(self.repo, "checkout", "-q", "-b", "feat", "main", check=True)
+        self.write("feat.txt", "f\n")
+        git(self.repo, "add", "feat.txt", check=True)
+        self.commit("feat: feat", check=True)
+        git(self.repo, "merge", "-q", "--no-ff", "--no-commit", "side", check=True)
+        self.write("CLAUDE.md", "rules\n")
+        git(self.repo, "add", "-f", "CLAUDE.md", check=True)
+        self.force_commit("chore: merge side")
+        self.assertRejected(git(self.repo, "push", "-q", "origin", "feat"),
+                            "local agent config")
 
     def test_accepts_a_clean_push(self):
         self.add_remote()

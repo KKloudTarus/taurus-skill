@@ -140,6 +140,22 @@ class TestPrivatePaths(GuardTestCase):
         self.write(".taurus-skill-source", "")
         self.assertAllowed("git add .omp/config.yml")
 
+    def test_agents_directory_stays_local_through_staging_commit_and_push(self):
+        self.write("nested/.agents/skills/local.md", "private\n")
+        self.assertBlocked("git add nested/.agents/skills/local.md", ".agents")
+        self.assertBlocked("git add -A", ".agents")
+        git(self.repo, "add", "-f", "nested/.agents/skills/local.md")
+        self.assertBlocked('git commit -m "chore: settings"', ".agents")
+        git(self.repo, "commit", "-qm", "chore: settings")
+        self.assertBlocked("git push origin main", ".agents")
+
+    def test_agents_source_exemption_and_similar_name(self):
+        self.write(".agents-notes", "public\n")
+        self.assertAllowed("git add .agents-notes")
+        self.write(".agents/skills/local.md", "private\n")
+        self.write(".taurus-skill-source", "")
+        self.assertAllowed("git add .agents/skills/local.md")
+
     def test_shell_tool_is_treated_as_bash(self):
         self.write("CLAUDE.md", "x\n")
         self.assertBlocked("git add CLAUDE.md", tool="shell")
@@ -251,6 +267,22 @@ class TestStrictInspection(GuardTestCase):
             self.assertEqual(code, ALLOW, error)
         finally:
             shutil.rmtree(environment["PATH"], ignore_errors=True)
+
+    def test_strict_push_blocks_when_range_and_fallback_cannot_be_inspected(self):
+        wrapper_dir = tempfile.mkdtemp(prefix="guard-git-wrapper-")
+        self.addCleanup(shutil.rmtree, wrapper_dir, True)
+        wrapper = os.path.join(wrapper_dir, "git")
+        with open(wrapper, "w") as fh:
+            fh.write('#!/bin/sh\n'
+                     'case " $* " in *" log "*) exit 1;; esac\n'
+                     'exec "$REAL_GIT" "$@"\n')
+        os.chmod(wrapper, 0o755)
+        environment = dict(os.environ, REAL_GIT=shutil.which("git"),
+                           PATH=wrapper_dir + os.pathsep + os.environ.get("PATH", ""))
+        code, error = run_guard("git push origin main", self.repo, strict=True,
+                                env=environment)
+        self.assertEqual(code, BLOCK, error)
+        self.assertIn("required Git inspection", error)
 
     def test_strict_mode_preserves_a_non_repository_read(self):
         outside = tempfile.mkdtemp(prefix="guard-nonrepo-")
@@ -515,6 +547,65 @@ class TestPushRefs(GuardTestCase):
 
     def test_allows_pushing_a_clean_branch(self):
         self.assertAllowed("git push origin main")
+
+    def add_remote(self):
+        self.remote = tempfile.mkdtemp(prefix="guard-remote-")
+        self.addCleanup(shutil.rmtree, self.remote, True)
+        git(self.remote, "init", "-q", "--bare")
+        git(self.repo, "remote", "add", "origin", self.remote)
+
+    def add_remote_with_tracked_claude_md(self):
+        """A team repo that already tracks CLAUDE.md on its remote."""
+        self.add_remote()
+        self.write("CLAUDE.md", "team rules\n")
+        git(self.repo, "add", "-f", "CLAUDE.md")
+        git(self.repo, "commit", "-qm", "docs: team rules")
+        git(self.repo, "push", "-q", "origin", "main")
+
+    def test_allows_pushing_new_work_when_remote_already_tracks_private_path(self):
+        self.add_remote_with_tracked_claude_md()
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        self.write("src.py", "x = 1\n")
+        git(self.repo, "add", "src.py")
+        git(self.repo, "commit", "-qm", "feat: add src")
+        self.assertAllowed("git push -u origin feature")
+
+    def test_blocks_pushing_a_change_to_a_private_path_the_remote_tracks(self):
+        self.add_remote_with_tracked_claude_md()
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        self.write("CLAUDE.md", "team rules\nmy local notes\n")
+        git(self.repo, "add", "-f", "CLAUDE.md")
+        git(self.repo, "commit", "-qm", "docs: notes")
+        self.assertBlocked("git push -u origin feature", "CLAUDE.md")
+
+    def test_allows_clean_push_when_remote_already_tracks_agents_directory(self):
+        self.add_remote()
+        self.write(".agents/skills/team.md", "team settings\n")
+        git(self.repo, "add", "-f", ".agents/skills/team.md")
+        git(self.repo, "commit", "-qm", "chore: team settings")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write("src.py", "x = 1\n")
+        git(self.repo, "add", "src.py")
+        git(self.repo, "commit", "-qm", "feat: add src")
+        self.assertAllowed("git push origin main")
+
+    def test_blocks_a_merge_commit_that_adds_a_private_path(self):
+        """git log --name-only prints nothing for a merge without --cc."""
+        self.add_remote()
+        git(self.repo, "push", "-q", "origin", "main")
+        git(self.repo, "checkout", "-q", "-b", "side")
+        self.write("side.py", "s = 1\n")
+        git(self.repo, "add", "side.py")
+        git(self.repo, "commit", "-qm", "feat: side")
+        git(self.repo, "checkout", "-q", "-b", "feat", "main")
+        self.write("feat.py", "f = 1\n")
+        git(self.repo, "add", "feat.py")
+        git(self.repo, "commit", "-qm", "feat: feat")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+        self.write("CLAUDE.md", "rules\n")
+        git(self.repo, "add", "-f", "CLAUDE.md")
+        git(self.repo, "commit", "-qm", "chore: merge side")
+        self.assertBlocked("git push origin feat", "CLAUDE.md")
 
 
 class TestMessageFileSafety(GuardTestCase):

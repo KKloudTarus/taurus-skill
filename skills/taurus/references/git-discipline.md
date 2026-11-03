@@ -14,7 +14,7 @@ committing.
 
 <!-- prose-lint-enable -->
 
-**Local agent config never leaves the machine.** .claude/, .codex/, .omp/,
+**Local agent config never leaves the machine.** .claude/, .codex/, .omp/, .agents/,
 CLAUDE.md, AGENTS.md, and .mcp.json are never staged, committed, or pushed. `githooks/pre-commit`
 refuses the staged tree and `githooks/pre-push` refuses the pushed range, history
 included, since removing a file in a later commit leaves the blob behind. Both chain
@@ -154,7 +154,7 @@ passes.
 - [ ] `git status --porcelain` reviewed, nothing unexpected staged
 - [ ] `git diff --cached` read line by line
 - [ ] No secrets, tokens, .env, keys, or dumps in the diff
-- [ ] No .claude/, .codex/, .omp/, CLAUDE.md, AGENTS.md, .mcp.json
+- [ ] No .claude/, .codex/, .omp/, .agents/, CLAUDE.md, AGENTS.md, .mcp.json
 - [ ] No debug prints, commented-out code, or stray TODOs
 - [ ] Build and tests pass on this exact tree
 - [ ] Subject and footers pass `lint-commit.py`, prose passes `lint-prose.py`

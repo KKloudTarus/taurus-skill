@@ -55,6 +55,7 @@ export async function runTaurusGuard(
     let settled = false;
     let stopping = false;
     let outputBytes = 0;
+    const stderrChunks: Buffer[] = [];
     let timer: NodeJS.Timeout | undefined;
     let child: ChildProcess;
 
@@ -122,7 +123,10 @@ export async function runTaurusGuard(
     }, timeoutMs);
 
     child.stdout.on("data", consumeOutput);
-    child.stderr.on("data", consumeOutput);
+    child.stderr.on("data", (chunk: Buffer) => {
+        consumeOutput(chunk);
+        if (outputBytes <= MAX_OUTPUT_BYTES) stderrChunks.push(chunk);
+    });
     child.on("error", () => {
         finish(rejection("Taurus guard could not run; Bash was blocked."));
     });
@@ -130,7 +134,7 @@ export async function runTaurusGuard(
         if (code === 0) {
             finish({ allowed: true });
         } else {
-            finish(rejection("Taurus guard rejected Bash."));
+            finish(rejection(Buffer.concat(stderrChunks).toString("utf8").trim() || "Taurus guard rejected Bash."));
         }
     });
     child.stdin.on("error", () => {

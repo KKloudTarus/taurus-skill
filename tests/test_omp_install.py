@@ -100,6 +100,61 @@ class OmpInstallTests(unittest.TestCase):
         self.assertIn("Update fixture.", (self.project / ".omp" / "taurus" / "commands" / "deliver.md").read_text(encoding="utf-8"))
         self.assertFalse((self.project / ".omp" / "taurus" / "commands" / "style.md").exists())
 
+    def test_native_command_conflict_is_not_overwritten(self) -> None:
+        command = self.project / ".omp" / "commands" / "deliver.md"
+        command.parent.mkdir(parents=True)
+        command.write_text("my command\n", encoding="utf-8")
+        for arguments in (("--dry-run",), ()):
+            result = self.invoke(*arguments)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("user asset", result.stderr)
+            self.assertEqual(command.read_bytes(), b"my command\n")
+            self.assertFalse((self.project / ".omp" / "taurus-install.json").exists())
+
+    def test_native_commands_update_and_preserve_user_edits(self) -> None:
+        result = self.invoke("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would copy .omp/commands/deliver.md", result.stdout)
+        self.assertFalse((self.project / ".omp").exists())
+        self.install()
+        source = self.source / "compat" / "omp" / "commands" / "deliver.md"
+        target = self.project / ".omp" / "commands" / "deliver.md"
+        source.write_bytes(source.read_bytes() + b"\nupdated command\n")
+        self.install()
+        self.assertTrue(target.read_bytes().endswith(b"\nupdated command\n"))
+        target.write_bytes(b"my edited command\n")
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("modified managed asset", result.stderr)
+        result = self.invoke("--uninstall", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would preserve modified .omp/commands/deliver.md", result.stdout)
+        result = self.invoke("--uninstall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(target.read_bytes(), b"my edited command\n")
+        self.assertFalse((self.project / ".omp" / "commands" / "verify.md").exists())
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("user asset", result.stderr)
+        self.assertEqual(target.read_bytes(), b"my edited command\n")
+
+    def test_rules_preserve_user_bytes_outside_managed_block(self) -> None:
+        rules = self.project / ".omp" / "RULES.md"
+        rules.parent.mkdir()
+        after = b"\r\nUser footer.  \r\n\r\n"
+        for before in (b"Project rules without a final newline.", b"Project rules.  \r\n\r\n \t\r\n"):
+            with self.subTest(before=before):
+                rules.write_bytes(before)
+                self.install()
+                rules.write_bytes(rules.read_bytes() + after)
+                self.install()
+                installed = rules.read_bytes()
+                self.assertTrue(installed.startswith(before))
+                self.assertTrue(installed.endswith(after))
+                result = self.invoke("--uninstall")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(rules.read_bytes(), before + after)
+
     def test_install_refuses_user_conflict_before_any_write(self) -> None:
         conflict = self.project / ".omp" / "skills" / "taurus" / "SKILL.md"
         conflict.parent.mkdir(parents=True)
@@ -206,6 +261,21 @@ class OmpInstallTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unsafe Taurus OMP manifest path", result.stderr)
         self.assertEqual(outside.read_text(encoding="utf-8"), "safe\n")
+
+    def test_uninstall_rejects_duplicate_noncanonical_manifest_paths(self) -> None:
+        self.install()
+        manifest = self.project / ".omp" / "taurus-install.json"
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        name = ".omp/commands/deliver.md"
+        document["files"][".omp/commands/./deliver.md"] = document["files"][name]
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        command = self.project / name
+        original = command.read_bytes()
+        result = self.invoke("--uninstall")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unsafe Taurus OMP manifest path", result.stderr)
+        self.assertEqual(command.read_bytes(), original)
+        self.assertTrue(manifest.exists())
 
     def test_install_rejects_symlink_traversal(self) -> None:
         outside = self.work / "outside"

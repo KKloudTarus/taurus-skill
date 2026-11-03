@@ -98,6 +98,7 @@ and `.omp/RULES.md`. The guard needs Git and Python on PATH (`python` on Windows
 |---|---|
 | `.omp/skills/taurus` | Shared router and references |
 | `.omp/skills/taurus-*` | Five native workflow skill adapters |
+| `.omp/commands/*.md` | Native `/deliver`, `/verify`, `/panel`, `/ship`, and `/style` workflow aliases |
 | `.omp/agents/*.md` | Ten read-only reviewer adapters using `@default` and auto effort |
 | `.omp/extensions/taurus.ts` | Native `bash` pre-tool Git guard |
 | `.omp/taurus` | Shared agent, command, rule, and Python hook resources |
@@ -121,7 +122,15 @@ them. Uninstall removes unchanged owned assets and preserves edited assets:
 python compat/omp/install.py --project "C:\work\my project" --uninstall
 ```
 
-Use `/skill:taurus` for the router, or the workflows below:
+An existing hand-written `.omp/` setup is user-owned. Back up and move only its
+conflicting Taurus files before switching to this installer; do not remove unrelated
+agents, settings, or rules. The installer does not silently adopt symlinks or files
+that were created outside its ownership manifest.
+
+Use `/skill:taurus` for the router. Native `/deliver`, `/verify`, `/panel`, `/ship`,
+and `/style` invoke the same workflows as the skills below. OMP built-ins reserve
+their names first; if a client version reserves one of these aliases, use its
+`/skill:taurus-*` form.
 
 ```text
 /skill:taurus-deliver implement the requested feature
@@ -138,8 +147,9 @@ explicit unknown, not a claimed pass. Native `task` dispatch uses `context`,
 `tasks[]`, and `solutionSpace`. Existing user model mappings are not replaced.
 A separate user-defined `pr-gate` is opt-in only, never a Taurus lifecycle step.
 
-The extension blocks failing Git guard checks on the native `bash` tool. It is not
-an OS sandbox: eval subprocesses, external terminals, and other execution tools
+The extension blocks failing Git guard checks on the native `bash` tool and returns
+the guard's bounded diagnostic so the caller can correct the rejected command. It is
+not an OS sandbox: eval subprocesses, external terminals, and other execution tools
 are not intercepted. Disabling project extensions disables this guard. The OMP
 installer rejects `--githooks` rather than changing machine-wide policy.
 
@@ -212,7 +222,7 @@ Four mechanisms run outside the model's judgment.
 
 - a commit message carrying AI attribution, a `Co-Authored-By` trailer, or a robot emoji
 - a commit message that breaks Conventional Commits 1.0.0
-- staging, committing, or pushing `.claude/`, `.codex/`, `.omp/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`
+- staging, committing, or pushing `.claude/`, `.codex/`, `.omp/`, `.agents/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`
 - a broad `git add` that would sweep any of those in
 
 It fails closed. bash and git each parse a command line by their own rules, so where
