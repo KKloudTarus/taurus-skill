@@ -7,7 +7,7 @@ Path and invocation only. The rules above are unchanged.
   `~/.agents/skills/taurus`. A Taurus document that says `~/.claude/taurus` means
   the pack root. One that says `~/.claude/skills` means `~/.agents/skills`.
 - `.codex/` is local agent config, the same as `.claude/`. Do not commit it.
-- Workflows Claude runs as `/deliver`, `/panel`, `/ship`, `/style`, and `/verify`
+- Workflows Claude runs as `/deliver`, `/panel`, `/taurus-ship`, `/style`, and `/verify`
   are the skills `$taurus-deliver`, `$taurus-panel`, `$taurus-ship`,
   `$taurus-style`, and `$taurus-verify`.
 - Reviewers are the named subagents in Codex home under `agents/`. They are

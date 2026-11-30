@@ -405,7 +405,8 @@ class TestCodexCompat(unittest.TestCase):
             self.assertIsNotNone(described, path)
             self.assertGreater(len(described.group(1)), 0, path)
             self.assertLessEqual(len(described.group(1)), 500, path)
-            command = directory[len("taurus-"):]
+            # /ship collides with a built-in Claude Code skill, so its command keeps the prefix.
+            command = directory if directory == "taurus-ship" else directory[len("taurus-"):]
             cmd_fields, _ = frontmatter(os.path.join(ROOT, "commands", command + ".md"))
             self.assertEqual(fields.get("description"), cmd_fields.get("description"), path)
 

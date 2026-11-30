@@ -510,7 +510,7 @@ finish() {
   else
     if want claude; then
       say "Installed. Start a new Claude Code session to pick it up."
-      say "Commands: /deliver  /verify  /panel  /ship  /style"
+      say "Commands: /deliver  /verify  /panel  /taurus-ship  /style"
     fi
     if want codex; then
       say "Installed. Start a new Codex session to pick it up."
