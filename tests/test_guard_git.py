@@ -15,14 +15,17 @@ GUARD = os.path.join(ROOT, "hooks", "guard-git.py")
 ALLOW, BLOCK = 0, 2
 
 
-def run_guard(command, cwd, tool="Bash"):
+def run_guard(command, cwd, tool="Bash", profile=None):
     payload = json.dumps({
         "tool_name": tool,
         "tool_input": {"command": command},
         "cwd": cwd,
     })
+    argv = [sys.executable, GUARD]
+    if profile:
+        argv.extend(["--profile", profile])
     proc = subprocess.run(
-        [sys.executable, GUARD], input=payload, capture_output=True, text=True, timeout=30
+        argv, input=payload, capture_output=True, text=True, timeout=30
     )
     return proc.returncode, proc.stderr
 
@@ -100,6 +103,66 @@ class TestAttribution(GuardTestCase):
     def test_attribution_checked_in_source_repo_too(self):
         open(os.path.join(self.repo, ".taurus-skill-source"), "w").close()
         self.assertBlocked('git commit -m "chore: x\n\nCo-Authored-By: Claude <a@anthropic.com>"')
+
+
+class TestProfiles(GuardTestCase):
+    def profile_blocked(self, command, profile, needle=None):
+        code, err = run_guard(command, self.repo, profile=profile)
+        self.assertEqual(code, BLOCK, f"expected block for {command!r}, stderr={err!r}")
+        if needle:
+            self.assertIn(needle, err)
+
+    def profile_allowed(self, command, profile):
+        code, err = run_guard(command, self.repo, profile=profile)
+        self.assertEqual(code, ALLOW, f"expected allow for {command!r}, stderr={err!r}")
+
+    def test_codex_skips_attribution(self):
+        self.profile_allowed(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "codex",
+        )
+        self.profile_allowed('git commit -m "feat: cache\n\nGenerated with Claude Code"', "codex")
+
+    def test_opencode_skips_attribution(self):
+        self.profile_allowed(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "opencode",
+        )
+        self.profile_allowed('git commit -m "feat: cache\n\nGenerated with Claude Code"', "opencode")
+
+    def test_claude_keeps_attribution(self):
+        self.profile_blocked(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "claude",
+            "AI attribution",
+        )
+
+    def test_codex_blocks_branch_prefix(self):
+        for command in (
+            "git branch codex/topic",
+            "git checkout -b codex/topic",
+            "git checkout -B codex/topic",
+            "git switch -c codex/topic",
+            "git switch --create codex/topic",
+            "git switch --orphan codex/topic",
+            "git worktree add -b codex/topic ../topic",
+            "git worktree add -B codex/topic ../topic",
+            "git branch -c main codex/topic",
+            "git branch -m main codex/topic",
+        ):
+            with self.subTest(command=command):
+                self.profile_blocked(command, "codex", "codex/")
+
+    def test_codex_allows_other_branches_and_deletion(self):
+        self.profile_allowed("git branch feature/topic", "codex")
+        self.profile_allowed("git checkout -b feature/topic", "codex")
+        self.profile_allowed("git branch -d codex/topic", "codex")
+        self.profile_allowed("git branch -m codex/topic clean-topic", "codex")
+        self.profile_allowed("git branch -a", "codex")
+
+    def test_branch_rule_is_codex_only(self):
+        self.profile_allowed("git checkout -b codex/topic", "opencode")
+        self.profile_allowed("git checkout -b codex/topic", "claude")
 
 
 class TestPrivatePaths(GuardTestCase):

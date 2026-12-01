@@ -52,8 +52,11 @@ On Windows, Codex runs hooks with cmd.exe, so the handler stores a
 `-EncodedCommand` to avoid cmd.exe quoting for installed paths, forwards the JSON
 payload as UTF-8, and preserves the guard's exit code.
 
-The guard blocks invalid commit messages, AI attribution, and agent-config paths.
-Git hooks installed with `--githooks` remain the control of record.
+The guard blocks invalid commit messages, agent-config paths, and branches with a
+`codex/` prefix. The Codex profile skips the AI attribution check because Codex
+does not add those trailers. Git hooks installed with `--githooks` remain the
+control of record and are client-agnostic, so they keep the attribution rule for
+any client that commits.
 
 ## Update and remove
 

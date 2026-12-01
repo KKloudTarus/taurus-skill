@@ -8,10 +8,14 @@ invocation syntax, agent format, and enforcement wiring that its client needs.
 |---|---|---|---|---|---|
 | Claude Code | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | Markdown subagents | `PreToolUse` Bash hook | [claude.md](claude.md) |
 | Codex | global | `$taurus-deliver`, `$taurus-verify`, `$taurus-panel`, `$taurus-ship`, `$taurus-style` | read-only TOML stubs | `hooks.json` `PreToolUse` hook | [codex.md](codex.md) |
+| OpenCode | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | read-only OpenCode subagents | `execute.before` plugin hook | [opencode.md](opencode.md) |
 
-`./install.sh --target all` installs every global target, currently Claude Code
-and Codex. A target that is scoped to one project installs through its own
-command and is not part of `all`.
+`./install.sh --target all` installs every global target, currently Claude Code,
+Codex, and OpenCode. A target that is scoped to one project installs through its
+own command and is not part of `all`.
+
+Codex and OpenCode do not emit AI attribution trailers, so their guard profiles
+skip the attribution check. Claude keeps it because Claude Code does emit them.
 
 ## Canonical content
 

@@ -58,6 +58,14 @@ class TestStyleSignals(unittest.TestCase):
     def test_ai_attribution(self):
         self.assertFlags("Co-Authored-By: Claude <noreply@anthropic.com>", "ai-attribution", "--profile", "commit")
 
+    def test_ai_attribution_can_be_skipped(self):
+        code, rules, _ = lint(
+            "Co-Authored-By: Claude <noreply@anthropic.com>",
+            "--profile", "commit", "--no-ai-attribution",
+        )
+        self.assertNotIn("ai-attribution", rules)
+        self.assertEqual(code, 0)
+
     def test_hedge_stack_needs_two(self):
         code, rules, _ = lint("Có thể pool đã đầy.")
         self.assertNotIn("hedge-stack", rules)

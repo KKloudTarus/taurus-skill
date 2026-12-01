@@ -5,7 +5,7 @@ import base64
 import sys
 
 
-def windows_command(python: str, guard: str) -> str:
+def windows_command(python: str, guard: str, profile: str | None = None) -> str:
     # Only trusted install paths enter this script. Hook input stays on stdin.
     def literal(value: str) -> str:
         # PowerShell recognizes smart single quotes as delimiters too.
@@ -13,6 +13,9 @@ def windows_command(python: str, guard: str) -> str:
             value = value.replace(quote, quote * 2)
         return "'" + value + "'"
 
+    launcher = f"{literal(python)} {literal(guard)}"
+    if profile:
+        launcher += f" --profile {literal(profile)}"
     script = (
         "$ErrorActionPreference = 'Stop'\n"
         "$ProgressPreference = 'SilentlyContinue'\n"
@@ -20,7 +23,7 @@ def windows_command(python: str, guard: str) -> str:
         "[Console]::InputEncoding = $utf8\n"
         "$OutputEncoding = $utf8\n"
         "$env:PYTHONIOENCODING = 'utf-8'\n"
-        f"[Console]::In.ReadToEnd() | & {literal(python)} {literal(guard)}\n"
+        f"[Console]::In.ReadToEnd() | & {launcher}\n"
         "exit $LASTEXITCODE\n"
     )
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
@@ -30,6 +33,6 @@ def windows_command(python: str, guard: str) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("usage: windows-hook-command.py PYTHON GUARD")
-    print(windows_command(sys.argv[1], sys.argv[2]))
+    if len(sys.argv) not in (3, 4):
+        sys.exit("usage: windows-hook-command.py PYTHON GUARD [PROFILE]")
+    print(windows_command(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None))

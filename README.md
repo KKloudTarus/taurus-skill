@@ -13,6 +13,7 @@ under `compat/<harness>/` for its paths, invocation syntax, and agent format.
 |---|---|---|---|
 | Claude Code | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/claude.md](docs/claude.md) |
 | Codex | global | `$taurus-deliver`, `$taurus-verify`, `$taurus-panel`, `$taurus-ship`, `$taurus-style` | [docs/codex.md](docs/codex.md) |
+| OpenCode | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/opencode.md](docs/opencode.md) |
 
 `./install.sh --target all` installs every global target. See
 [docs/targets.md](docs/targets.md) for the adapter contract and the canonical
@@ -35,7 +36,8 @@ the install uses symlinks, so no reinstall is needed.
 ./install.sh --no-gitignore   # skip the global gitignore entries
 ./install.sh --uninstall      # remove everything the installer created
 ./install.sh --target codex   # install for Codex instead of Claude Code
-./install.sh --target all     # install both global targets
+./install.sh --target opencode # install for OpenCode
+./install.sh --target all     # install every global target
 ```
 
 Existing files are never overwritten. A path that already exists and is not a
@@ -50,6 +52,11 @@ Codex runs hooks with cmd.exe; it uses PowerShell `-EncodedCommand` to pass
 installed paths without quoting problems. Reinstall with `--target codex` to update
 existing hook wiring, then review and trust the changed hook definition in
 `/hooks`.
+
+OpenCode uses `compat/opencode/`: native commands, read-only subagent adapters,
+and a plugin that runs the guard before a shell call. The installer writes under
+`~/.config/opencode`, or `$XDG_CONFIG_HOME/opencode`, and does not touch
+`opencode.json`. Restart OpenCode after installing or updating the plugin.
 
 ## Commands
 
@@ -115,12 +122,13 @@ the code before acting on it.
 
 Four mechanisms run outside the model's judgment.
 
-**Git guard** (`hooks/guard-git.py`, wired as a `PreToolUse` hook on Bash). Blocks:
+**Git guard** (`hooks/guard-git.py`, wired into each target's shell hook). Blocks:
 
-- a commit message carrying AI attribution, a `Co-Authored-By` trailer, or a robot emoji
+- a commit message carrying AI attribution, a `Co-Authored-By` trailer, or a robot emoji (Claude profile)
 - a commit message that breaks Conventional Commits 1.0.0
 - staging, committing, or pushing `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.codex/`
 - a broad `git add` that would sweep any of those in
+- a Codex branch whose name starts with `codex/` (Codex profile)
 
 It fails closed. bash and git each parse a command line by their own rules, so where
 the guard cannot read one with confidence it blocks and says why: a message on stdin,
@@ -128,8 +136,10 @@ command substitution, a nested shell, an unresolvable alias, a global flag it do
 know, or a message file that does not exist yet. Two spellings always work: one `-m`
 per paragraph, or a message file written in its own command and passed with `-F`.
 
-The guard is the default enforcement layer for Claude Code. `--target codex` wires
-the same script. Git-side enforcement in
+Claude keeps the attribution check because Claude Code emits those trailers.
+Codex and OpenCode do not, so their profiles run the same guard without it. The
+Codex profile also refuses to create branches with a `codex/` prefix. Git-side
+enforcement in
 `githooks/` is optional because `core.hooksPath` affects every Git repository and
 can conflict with an existing hook manager or macOS permissions. Enable it only when
 that machine-level tradeoff is intentional:
@@ -139,7 +149,9 @@ that machine-level tradeoff is intentional:
 ```
 
 This repo carries a `.taurus-skill-source` marker, which exempts it from the path
-rules so it can version its own configuration. The attribution rules apply everywhere.
+rules so it can version its own configuration. The Claude profile applies the
+attribution rules everywhere; Codex and OpenCode skip them because those clients
+do not emit attribution.
 
 **Prose linter** (`hooks/lint-prose.py`). Standalone, usable in CI and in a
 pre-commit hook.
@@ -200,9 +212,10 @@ should still run its own build, test, lint, and type-check jobs.
 ./run-tests.sh
 ```
 
-Eight suites: the prose linter, commit linter, gate report, git guard, git hooks,
-installer against an isolated config directory, Windows hook launcher, and the pack's
-own structure. The structure suite lints every markdown file in the pack against the
+Eight suites cover the prose linter, commit linter, gate report, git guard, git
+hooks, installer against an isolated config directory, Windows hook launcher, and
+the pack's own structure. The OpenCode plugin suite runs as well when Node.js 22
+or later is available. The structure suite lints every markdown file in the pack against the
 standard it ships, replays every commit in this repo's history through the commit
 linter, and validates every commit example the documentation prints, so the pack
 cannot violate its own rules.
@@ -219,9 +232,11 @@ hooks/                  guards, linters, shell scanner, gate report writer
 githooks/               optional commit-msg, pre-commit, and pre-push enforcement
 compat/claude/          Claude adapter notes; the target uses the root files
 compat/codex/           Codex TOML agents, command skills, and rules delta
+compat/opencode/        OpenCode agents, commands, plugin, and rules delta
 docs/targets.md         harness matrix and the adapter contract
 docs/claude.md          Claude install, commands, and enforcement guide
 docs/codex.md           Codex install, skills, hook trust, and Windows notes
-tests/                  the eight suites
+docs/opencode.md        OpenCode install, commands, reviewers, and plugin guard
+tests/                  the eight suites plus the OpenCode plugin suite
 install.sh              installer, updater, uninstaller
 ```

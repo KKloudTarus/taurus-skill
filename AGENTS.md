@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository packages the Taurus delivery standard for global Claude Code and Codex use. `skills/taurus/SKILL.md` is the single skill entry point; detailed guidance belongs in `skills/taurus/references/`. Always-loaded policy lives in `rules/always-on.md`. Reviewer definitions are under `agents/`, slash commands under `commands/`, and harness adapters under `compat/<harness>/`; `compat/codex/rules-delta.md` is appended only for Codex. Python enforcement tools live under `hooks/`, and Git hook wrappers under `githooks/`. Harness documentation lives under `docs/`. Tests live in `tests/`; `install.sh` manages global installation. `./install.sh` targets Claude. `./install.sh --target codex` targets Codex.
+This repository packages the Taurus delivery standard for global Claude Code, Codex, and OpenCode use. `skills/taurus/SKILL.md` is the single skill entry point; detailed guidance belongs in `skills/taurus/references/`. Always-loaded policy lives in `rules/always-on.md`. Reviewer definitions are under `agents/`, slash commands under `commands/`, and harness adapters under `compat/<harness>/`; each adapter may append a `rules-delta.md`. Python enforcement tools live under `hooks/`, and Git hook wrappers under `githooks/`. Harness documentation lives under `docs/`. Tests live in `tests/`; `install.sh` manages global installation. `./install.sh` targets Claude. `./install.sh --target codex` targets Codex. `./install.sh --target opencode` targets OpenCode.
 
 Keep `.taurus-skill-source` at the repository root. It permits this source repository to version local agent configuration while installed hooks block those files elsewhere.
 
@@ -12,6 +12,7 @@ Keep `.taurus-skill-source` at the repository root. It permits this source repos
 - `python3 tests/test_guard_git.py`: run one Python `unittest` suite.
 - `python3 tests/test_repo_integrity.py TestSkills.test_the_skill_routes_to_every_reference`: run one test method.
 - `bash tests/test_install.sh`: exercise installation against an isolated configuration directory.
+- `node --test tests/test_opencode_plugin.mjs`: run the OpenCode plugin guard suite.
 - `./install.sh --dry-run`: preview symlinks, settings, Git hooks, and ignore changes.
 - `python3 hooks/lint-prose.py README.md`: check Markdown against the shipped writing standard.
 

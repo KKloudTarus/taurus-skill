@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Install the Taurus delivery standard into Claude Code, Codex, or both.
+# Install the Taurus delivery standard into Claude Code, Codex, OpenCode, or all.
 #
 # Symlinks the repo so a `git pull` updates every project. Merges hook wiring
 # and the always-on rules idempotently. Never overwrites a real file, and never
-# writes Codex config.toml.
+# writes Codex config.toml or opencode.json.
 #
-#   ./install.sh                 install or update Claude Code
-#   ./install.sh --target codex  install or update Codex
-#   ./install.sh --target all    install both
+#   ./install.sh                   install or update Claude Code
+#   ./install.sh --target codex    install or update Codex
+#   ./install.sh --target opencode install or update OpenCode
+#   ./install.sh --target all      install every global target
 #   ./install.sh --dry-run       print what would change
 #   ./install.sh --uninstall     remove everything this script created
 #   ./install.sh --githooks      opt in to the global core.hooksPath
@@ -15,13 +16,15 @@
 #   ./install.sh --no-githooks   compatibility alias for the safe default
 #
 # CLAUDE_CONFIG_DIR overrides the Claude directory (used by the test suite).
-# CODEX_HOME overrides the Codex directory. The default target is claude.
+# CODEX_HOME overrides the Codex directory, and XDG_CONFIG_HOME overrides the
+# OpenCode directory. The default target is claude.
 
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+OPENCODE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 BEGIN="<!-- taurus:begin - managed by taurus-skill install.sh, edits are overwritten -->"
 END="<!-- taurus:end -->"
 
@@ -42,15 +45,20 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "missing value for --target" >&2; exit 2; }
       TARGET="$2"; shift 2 ;;
     --target=*) TARGET="${1#--target=}"; shift ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
 done
 
 case "$TARGET" in
-  claude|codex|all) ;;
-  *) echo "unknown target: $TARGET (expected claude, codex, or all)" >&2; exit 2 ;;
+  claude|codex|opencode|all) ;;
+  *) echo "unknown target: $TARGET (expected claude, codex, opencode, or all)" >&2; exit 2 ;;
 esac
+
+if [ "$TARGET" = "opencode" ] && [ "$DO_GITHOOKS" = 1 ]; then
+  echo "--githooks is not supported with --target opencode; install Claude or Codex for machine-wide Git hooks" >&2
+  exit 2
+fi
 
 say()  { printf '%s\n' "$*"; }
 run()  { if [ "$DRY_RUN" = 1 ]; then say "  would: $*"; else "$@"; fi; }
@@ -72,25 +80,27 @@ require git
 # --- link helpers -----------------------------------------------------------
 
 prune_stale() {
-  # prune_stale <target dir> <source dir>: drop symlinks into source that no longer
-  # resolve. Renaming or consolidating anything in the repo leaves these behind.
-  local dst="$1" src="$2" entry
+  # During a checkout migration an obsolete link can still resolve in the old source.
+  local dst="$1" src="$2" current="${3:-$2}" entry
   [ -d "$dst" ] || return 0
   for entry in "$dst"/*; do
     [ -L "$entry" ] || continue
-    [ -e "$entry" ] && continue
-    case "$(readlink "$entry")" in
-      "$src"/*) run rm -f "$entry"; say "  prune $entry (stale)" ;;
-    esac
+    [ -e "$current/${entry##*/}" ] && continue
+    if [ "$(readlink "$entry")" = "$src/${entry##*/}" ]; then
+      run rm -f "$entry"; say "  prune $entry (stale)"
+    fi
   done
 }
 
 link_into() {
-  # link_into <source dir> <target dir> <glob>
-  local src="$1" dst="$2" glob="$3" entry name target
+  # The previous source lets OpenCode migrate only the links Taurus created.
+  local src="$1" dst="$2" glob="$3" previous_src="${4:-}" entry name target linked
   [ -d "$src" ] || return 0
   run mkdir -p "$dst"
   prune_stale "$dst" "$src"
+  if [ -n "$previous_src" ] && [ "$previous_src" != "$src" ]; then
+    prune_stale "$dst" "$previous_src" "$src"
+  fi
   shopt -s nullglob
   for entry in "$src"/$glob; do
     name="$(basename "$entry")"
@@ -98,6 +108,13 @@ link_into() {
     if [ -e "$target" ] && [ ! -L "$target" ]; then
       say "  skip $target (exists and is not a symlink)"
       continue
+    fi
+    if [ -n "$previous_src" ] && [ -L "$target" ]; then
+      linked="$(readlink "$target")"
+      if [ "$linked" != "$entry" ] && [ "$linked" != "$previous_src/$name" ]; then
+        say "  skip $target (existing user symlink)"
+        continue
+      fi
     fi
     run ln -sfn "$entry" "$target"
     say "  link $target"
@@ -111,9 +128,9 @@ unlink_from() {
   [ -d "$dst" ] || return 0
   for entry in "$dst"/*; do
     [ -L "$entry" ] || continue
-    case "$(readlink "$entry")" in
-      "$src"/*|"$src") run rm -f "$entry"; say "  unlink $entry" ;;
-    esac
+    if [ "$(readlink "$entry")" = "$src/${entry##*/}" ]; then
+      run rm -f "$entry"; say "  unlink $entry"
+    fi
   done
 }
 
@@ -138,13 +155,15 @@ link_root() {
 # --- managed instruction block ----------------------------------------------
 
 write_marked_block() {
-  local memory="$1"
-  shift
+  local memory="$1" pack_root="$2"
+  shift 2
   if [ "$DRY_RUN" = 1 ]; then say "  would: write managed block into $memory"; return 0; fi
-  python3 - "$memory" "$BEGIN" "$END" "$@" <<'PY'
+  python3 - "$memory" "$BEGIN" "$END" "$pack_root" "$@" <<'PY'
 import os, sys
-memory, begin, end, *rule_paths = sys.argv[1:]
+memory, begin, end, pack_root, *rule_paths = sys.argv[1:]
 rules = "\n\n".join(open(path, encoding="utf-8").read().strip() for path in rule_paths)
+if pack_root:
+    rules = rules.replace("@TAURUS_PACK_ROOT@", os.path.abspath(pack_root))
 block = f"{begin}\n\n{rules}\n\n{end}\n"
 os.makedirs(os.path.dirname(memory), exist_ok=True)
 existing = open(memory, encoding="utf-8").read() if os.path.exists(memory) else ""
@@ -236,11 +255,14 @@ PY
 # The unix command stays for every other platform. A native path is required:
 # an MSYS path such as /c/Users/... is not a path cmd.exe can run.
 codex_windows_command() {
-  local guard="$1" py
+  local guard="$1" profile="${2:-}" py
+  local -a args
   command -v cygpath >/dev/null 2>&1 || return 0
   py="$(command -v python3 || true)"
   [ -n "$py" ] || return 0
-  python3 "$REPO/hooks/windows-hook-command.py" "$(cygpath -w "$py")" "$(cygpath -w "$guard")"
+  args=("$(cygpath -w "$py")" "$(cygpath -w "$guard")")
+  if [ -n "$profile" ]; then args+=("$profile"); fi
+  python3 "$REPO/hooks/windows-hook-command.py" "${args[@]}"
 }
 
 write_codex_hooks() {
@@ -267,7 +289,7 @@ if not isinstance(doc, dict):
     sys.stderr.write(f"refusing to change {path}: top level is not an object\n")
     sys.exit(1)
 
-command = f"python3 {guard}"
+command = f"python3 {guard} --profile codex"
 hooks = doc.setdefault("hooks", {})
 pre = hooks.setdefault("PreToolUse", [])
 if not isinstance(pre, list):
@@ -441,7 +463,7 @@ install_claude() {
   link_into "$REPO/agents"   "$CLAUDE_DIR/agents"   '*.md'
   link_into "$REPO/commands" "$CLAUDE_DIR/commands" '*.md'
   write_settings install "$CLAUDE_DIR/settings.json" "$root/hooks/guard-git.py"
-  write_marked_block "$CLAUDE_DIR/CLAUDE.md" "$REPO/rules/always-on.md"
+  write_marked_block "$CLAUDE_DIR/CLAUDE.md" "" "$REPO/rules/always-on.md"
 }
 
 install_codex() {
@@ -451,11 +473,40 @@ install_codex() {
   link_into "$REPO/compat/codex/skills" "$HOME/.agents/skills" '*'
   link_into "$REPO/compat/codex/agents" "$CODEX_DIR/agents" '*.toml'
   write_codex_hooks install "$CODEX_DIR/hooks.json" "$root/hooks/guard-git.py" \
-    "$(codex_windows_command "$root/hooks/guard-git.py")"
-  write_marked_block "$CODEX_DIR/AGENTS.md" "$REPO/rules/always-on.md" "$REPO/compat/codex/rules-delta.md"
+    "$(codex_windows_command "$root/hooks/guard-git.py" codex)"
+  write_marked_block "$CODEX_DIR/AGENTS.md" "" "$REPO/rules/always-on.md" "$REPO/compat/codex/rules-delta.md"
   if [ -s "$override" ]; then
     say "  warning: $override is non-empty, so Codex ignores AGENTS.md"
   fi
+}
+
+opencode_source() {
+  local root="$OPENCODE_DIR/taurus" source="$REPO"
+  assert_link_root "$root"
+  if [ -L "$root" ]; then
+    source="$(readlink "$root")"
+    if [ "$source" != "$REPO" ]; then
+      if [ "$UNINSTALL" = 1 ]; then
+        echo "refusing to uninstall $root from $REPO (installed from $source)" >&2
+        return 1
+      fi
+      if [ ! -f "$root/.taurus-skill-source" ]; then
+        echo "refusing to overwrite $root (existing symlink is not a Taurus installation)" >&2
+        return 1
+      fi
+    fi
+  fi
+  printf '%s\n' "$source"
+}
+
+install_opencode() {
+  local root="$OPENCODE_DIR/taurus" previous="$1"
+  link_root "$root"
+  link_into "$REPO/skills" "$OPENCODE_DIR/skills" '*' "$previous/skills"
+  link_into "$REPO/compat/opencode/agents" "$OPENCODE_DIR/agents" '*.md' "$previous/compat/opencode/agents"
+  link_into "$REPO/compat/opencode/commands" "$OPENCODE_DIR/commands" '*.md' "$previous/compat/opencode/commands"
+  link_into "$REPO/compat/opencode/plugins" "$OPENCODE_DIR/plugins" '*.ts' "$previous/compat/opencode/plugins"
+  write_marked_block "$OPENCODE_DIR/AGENTS.md" "$root" "$REPO/rules/always-on.md" "$REPO/compat/opencode/rules-delta.md"
 }
 
 uninstall_claude() {
@@ -468,6 +519,17 @@ uninstall_claude() {
   [ -L "$root" ] && { run rm -f "$root"; say "  unlink $root"; }
   write_settings uninstall "$CLAUDE_DIR/settings.json" "$root/hooks/guard-git.py"
   remove_marked_block "$CLAUDE_DIR/CLAUDE.md"
+}
+
+uninstall_opencode() {
+  local root="$OPENCODE_DIR/taurus"
+  say "Removing the Taurus delivery standard from $OPENCODE_DIR"
+  unlink_from "$OPENCODE_DIR/skills" "$REPO/skills"
+  unlink_from "$OPENCODE_DIR/agents" "$REPO/compat/opencode/agents"
+  unlink_from "$OPENCODE_DIR/commands" "$REPO/compat/opencode/commands"
+  unlink_from "$OPENCODE_DIR/plugins" "$REPO/compat/opencode/plugins"
+  [ -L "$root" ] && { run rm -f "$root"; say "  unlink $root"; }
+  remove_marked_block "$OPENCODE_DIR/AGENTS.md"
 }
 
 uninstall_codex() {
@@ -517,6 +579,10 @@ finish() {
       say "Skills: \$taurus-deliver  \$taurus-verify  \$taurus-panel  \$taurus-ship  \$taurus-style"
       say "Codex hook: it does nothing until you trust it in /hooks."
     fi
+    if want opencode; then
+      say "Installed. Restart OpenCode to pick it up."
+      say "Commands: /deliver  /verify  /panel  /taurus-ship  /style"
+    fi
   fi
   say "Update:   git -C $REPO pull"
 }
@@ -524,16 +590,19 @@ finish() {
 # --- main -------------------------------------------------------------------
 
 if [ "$UNINSTALL" = 1 ]; then
+  if want opencode; then opencode_source >/dev/null; fi
   want claude && uninstall_claude
   want codex && uninstall_codex
+  want opencode && uninstall_opencode
   say "Done. The global gitignore entries were left in place."
   exit 0
 fi
 
 say "Installing the Taurus delivery standard"
 say "  source: $REPO"
-want claude && say "  claude: $CLAUDE_DIR"
-want codex && say "  codex:  $CODEX_DIR"
+want claude && say "  claude:   $CLAUDE_DIR"
+want codex && say "  codex:    $CODEX_DIR"
+want opencode && say "  opencode: $OPENCODE_DIR"
 
 if [ ! -f "$REPO/.taurus-skill-source" ]; then
   echo "refusing to install: $REPO is not the taurus-skill repo" >&2
@@ -542,9 +611,11 @@ fi
 
 want claude && assert_link_root "$CLAUDE_DIR/taurus"
 want codex && assert_link_root "$CODEX_DIR/taurus"
+if want opencode; then OPENCODE_SOURCE="$(opencode_source)"; fi
 
 want claude && install_claude
 want codex && install_codex
+want opencode && install_opencode "$OPENCODE_SOURCE"
 apply_githooks
 if [ "$DO_GITIGNORE" = 1 ]; then
   write_gitignore
