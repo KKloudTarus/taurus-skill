@@ -2,8 +2,9 @@
 description: Pre-commit audit, then commit and optionally open a PR under git-discipline
 ---
 
-Read `~/.config/opencode/taurus/commands/taurus-ship.md` and follow that workflow.
+Read `commands/taurus-ship.md` under the Taurus pack root in the global OpenCode
+instructions and follow that workflow. Apply the OpenCode path mappings there.
 
-In that file, `$ARGUMENTS` and `${ARGUMENTS...}` mean the workflow scope below.
+Use the arguments below as the workflow scope.
 
 $ARGUMENTS

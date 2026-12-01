@@ -80,25 +80,27 @@ require git
 # --- link helpers -----------------------------------------------------------
 
 prune_stale() {
-  # prune_stale <target dir> <source dir>: drop symlinks into source that no longer
-  # resolve. Renaming or consolidating anything in the repo leaves these behind.
-  local dst="$1" src="$2" entry
+  # During a checkout migration an obsolete link can still resolve in the old source.
+  local dst="$1" src="$2" current="${3:-$2}" entry
   [ -d "$dst" ] || return 0
   for entry in "$dst"/*; do
     [ -L "$entry" ] || continue
-    [ -e "$entry" ] && continue
-    case "$(readlink "$entry")" in
-      "$src"/*) run rm -f "$entry"; say "  prune $entry (stale)" ;;
-    esac
+    [ -e "$current/${entry##*/}" ] && continue
+    if [ "$(readlink "$entry")" = "$src/${entry##*/}" ]; then
+      run rm -f "$entry"; say "  prune $entry (stale)"
+    fi
   done
 }
 
 link_into() {
-  # link_into <source dir> <target dir> <glob>
-  local src="$1" dst="$2" glob="$3" entry name target
+  # The previous source lets OpenCode migrate only the links Taurus created.
+  local src="$1" dst="$2" glob="$3" previous_src="${4:-}" entry name target linked
   [ -d "$src" ] || return 0
   run mkdir -p "$dst"
   prune_stale "$dst" "$src"
+  if [ -n "$previous_src" ] && [ "$previous_src" != "$src" ]; then
+    prune_stale "$dst" "$previous_src" "$src"
+  fi
   shopt -s nullglob
   for entry in "$src"/$glob; do
     name="$(basename "$entry")"
@@ -106,6 +108,13 @@ link_into() {
     if [ -e "$target" ] && [ ! -L "$target" ]; then
       say "  skip $target (exists and is not a symlink)"
       continue
+    fi
+    if [ -n "$previous_src" ] && [ -L "$target" ]; then
+      linked="$(readlink "$target")"
+      if [ "$linked" != "$entry" ] && [ "$linked" != "$previous_src/$name" ]; then
+        say "  skip $target (existing user symlink)"
+        continue
+      fi
     fi
     run ln -sfn "$entry" "$target"
     say "  link $target"
@@ -119,9 +128,9 @@ unlink_from() {
   [ -d "$dst" ] || return 0
   for entry in "$dst"/*; do
     [ -L "$entry" ] || continue
-    case "$(readlink "$entry")" in
-      "$src"/*|"$src") run rm -f "$entry"; say "  unlink $entry" ;;
-    esac
+    if [ "$(readlink "$entry")" = "$src/${entry##*/}" ]; then
+      run rm -f "$entry"; say "  unlink $entry"
+    fi
   done
 }
 
@@ -146,13 +155,15 @@ link_root() {
 # --- managed instruction block ----------------------------------------------
 
 write_marked_block() {
-  local memory="$1"
-  shift
+  local memory="$1" pack_root="$2"
+  shift 2
   if [ "$DRY_RUN" = 1 ]; then say "  would: write managed block into $memory"; return 0; fi
-  python3 - "$memory" "$BEGIN" "$END" "$@" <<'PY'
+  python3 - "$memory" "$BEGIN" "$END" "$pack_root" "$@" <<'PY'
 import os, sys
-memory, begin, end, *rule_paths = sys.argv[1:]
+memory, begin, end, pack_root, *rule_paths = sys.argv[1:]
 rules = "\n\n".join(open(path, encoding="utf-8").read().strip() for path in rule_paths)
+if pack_root:
+    rules = rules.replace("@TAURUS_PACK_ROOT@", os.path.abspath(pack_root))
 block = f"{begin}\n\n{rules}\n\n{end}\n"
 os.makedirs(os.path.dirname(memory), exist_ok=True)
 existing = open(memory, encoding="utf-8").read() if os.path.exists(memory) else ""
@@ -452,7 +463,7 @@ install_claude() {
   link_into "$REPO/agents"   "$CLAUDE_DIR/agents"   '*.md'
   link_into "$REPO/commands" "$CLAUDE_DIR/commands" '*.md'
   write_settings install "$CLAUDE_DIR/settings.json" "$root/hooks/guard-git.py"
-  write_marked_block "$CLAUDE_DIR/CLAUDE.md" "$REPO/rules/always-on.md"
+  write_marked_block "$CLAUDE_DIR/CLAUDE.md" "" "$REPO/rules/always-on.md"
 }
 
 install_codex() {
@@ -463,20 +474,39 @@ install_codex() {
   link_into "$REPO/compat/codex/agents" "$CODEX_DIR/agents" '*.toml'
   write_codex_hooks install "$CODEX_DIR/hooks.json" "$root/hooks/guard-git.py" \
     "$(codex_windows_command "$root/hooks/guard-git.py" codex)"
-  write_marked_block "$CODEX_DIR/AGENTS.md" "$REPO/rules/always-on.md" "$REPO/compat/codex/rules-delta.md"
+  write_marked_block "$CODEX_DIR/AGENTS.md" "" "$REPO/rules/always-on.md" "$REPO/compat/codex/rules-delta.md"
   if [ -s "$override" ]; then
     say "  warning: $override is non-empty, so Codex ignores AGENTS.md"
   fi
 }
 
+opencode_source() {
+  local root="$OPENCODE_DIR/taurus" source="$REPO"
+  assert_link_root "$root"
+  if [ -L "$root" ]; then
+    source="$(readlink "$root")"
+    if [ "$source" != "$REPO" ]; then
+      if [ "$UNINSTALL" = 1 ]; then
+        echo "refusing to uninstall $root from $REPO (installed from $source)" >&2
+        return 1
+      fi
+      if [ ! -f "$root/.taurus-skill-source" ]; then
+        echo "refusing to overwrite $root (existing symlink is not a Taurus installation)" >&2
+        return 1
+      fi
+    fi
+  fi
+  printf '%s\n' "$source"
+}
+
 install_opencode() {
-  local root="$OPENCODE_DIR/taurus"
+  local root="$OPENCODE_DIR/taurus" previous="$1"
   link_root "$root"
-  link_into "$REPO/skills" "$OPENCODE_DIR/skills" '*'
-  link_into "$REPO/compat/opencode/agents" "$OPENCODE_DIR/agents" '*.md'
-  link_into "$REPO/compat/opencode/commands" "$OPENCODE_DIR/commands" '*.md'
-  link_into "$REPO/compat/opencode/plugins" "$OPENCODE_DIR/plugins" '*.ts'
-  write_marked_block "$OPENCODE_DIR/AGENTS.md" "$REPO/rules/always-on.md" "$REPO/compat/opencode/rules-delta.md"
+  link_into "$REPO/skills" "$OPENCODE_DIR/skills" '*' "$previous/skills"
+  link_into "$REPO/compat/opencode/agents" "$OPENCODE_DIR/agents" '*.md' "$previous/compat/opencode/agents"
+  link_into "$REPO/compat/opencode/commands" "$OPENCODE_DIR/commands" '*.md' "$previous/compat/opencode/commands"
+  link_into "$REPO/compat/opencode/plugins" "$OPENCODE_DIR/plugins" '*.ts' "$previous/compat/opencode/plugins"
+  write_marked_block "$OPENCODE_DIR/AGENTS.md" "$root" "$REPO/rules/always-on.md" "$REPO/compat/opencode/rules-delta.md"
 }
 
 uninstall_claude() {
@@ -560,6 +590,7 @@ finish() {
 # --- main -------------------------------------------------------------------
 
 if [ "$UNINSTALL" = 1 ]; then
+  if want opencode; then opencode_source >/dev/null; fi
   want claude && uninstall_claude
   want codex && uninstall_codex
   want opencode && uninstall_opencode
@@ -580,11 +611,11 @@ fi
 
 want claude && assert_link_root "$CLAUDE_DIR/taurus"
 want codex && assert_link_root "$CODEX_DIR/taurus"
-want opencode && assert_link_root "$OPENCODE_DIR/taurus"
+if want opencode; then OPENCODE_SOURCE="$(opencode_source)"; fi
 
 want claude && install_claude
 want codex && install_codex
-want opencode && install_opencode
+want opencode && install_opencode "$OPENCODE_SOURCE"
 apply_githooks
 if [ "$DO_GITIGNORE" = 1 ]; then
   write_gitignore

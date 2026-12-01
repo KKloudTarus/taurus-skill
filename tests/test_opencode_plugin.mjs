@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { after, before, test } from "node:test";
 
 import taurus, { runTaurusGuard } from "../compat/opencode/plugins/taurus.ts";
@@ -68,22 +68,26 @@ test("claude profile keeps attribution", async () => {
 test("exports V1 and V2 entrypoints", async () => {
     assert.equal(typeof taurus.setup, "function");
     assert.equal(typeof taurus.server, "function");
-    const hooks = await taurus.server();
+    const hooks = await taurus.server({ directory: repo });
     assert.equal(typeof hooks["tool.execute.before"], "function");
 });
 
-test("V1 hook blocks local agent config", async () => {
+test("V1 hook checks the session directory and resolves shell workdir against it", async () => {
     const previous = process.env.TAURUS_ROOT;
     process.env.TAURUS_ROOT = root;
     try {
-        const hooks = await taurus.server();
-        await assert.rejects(
-            hooks["tool.execute.before"](
-                { tool: "bash" },
-                { args: { command: "git add CLAUDE.md", cwd: repo } },
-            ),
-            /CLAUDE\.md/,
-        );
+        writeFileSync(join(repo, "CLAUDE.md"), "rules\n");
+        const parent = dirname(repo);
+        for (const [directory, workdir] of [[repo, undefined], [parent, relative(parent, repo)]]) {
+            const hooks = await taurus.server({ directory });
+            await assert.rejects(
+                hooks["tool.execute.before"](
+                    { tool: "bash" },
+                    { args: { command: "git add .", workdir } },
+                ),
+                /CLAUDE\.md/,
+            );
+        }
     } finally {
         if (previous === undefined) delete process.env.TAURUS_ROOT;
         else process.env.TAURUS_ROOT = previous;

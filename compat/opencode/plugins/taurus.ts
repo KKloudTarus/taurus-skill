@@ -175,7 +175,7 @@ export default {
             await guardOrThrow(input.command, cwd);
         });
     },
-    async server() {
+    async server({ directory }: { directory: string }) {
         return {
             "tool.execute.before": async (input: any, output: any) => {
                 if (input.tool !== "bash" && input.tool !== "shell") return;
@@ -183,9 +183,9 @@ export default {
                 const args = output.args ?? {};
                 if (typeof args.command !== "string" || args.command.length === 0) return;
 
-                const cwd = typeof args.cwd === "string" && args.cwd
-                    ? resolve(process.cwd(), args.cwd)
-                    : process.cwd();
+                const cwd = typeof args.workdir === "string" && args.workdir
+                    ? resolve(directory, args.workdir)
+                    : directory;
                 await guardOrThrow(args.command, cwd);
             },
         };

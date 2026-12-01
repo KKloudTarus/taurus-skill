@@ -2,8 +2,9 @@
 description: Review text for a natural technical voice and use the prose linter as a supporting signal
 ---
 
-Read `~/.config/opencode/taurus/commands/style.md` and follow that workflow.
+Read `commands/style.md` under the Taurus pack root in the global OpenCode
+instructions and follow that workflow. Apply the OpenCode path mappings there.
 
-In that file, `$ARGUMENTS` and `${ARGUMENTS...}` mean the workflow scope below.
+Use the arguments below as the workflow scope.
 
 $ARGUMENTS

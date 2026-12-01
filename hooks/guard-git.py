@@ -738,9 +738,9 @@ def codex_branch_violation(sub: str, args: list[str]) -> str | None:
     elif sub == "checkout":
         name = _flag_value(args, {"-b", "-B", "--orphan"})
     elif sub == "switch":
-        name = _flag_value(args, {"-c", "-C", "--create", "--force-create"})
+        name = _flag_value(args, {"-c", "-C", "--create", "--force-create", "--orphan"})
     elif sub == "worktree" and "add" in args:
-        name = _flag_value(args, {"-b"})
+        name = _flag_value(args, {"-b", "-B"})
     if name and name.lower().startswith("codex/"):
         return name
     return None

@@ -30,6 +30,8 @@ configuration root; the default is `~/.config/opencode`.
 The installer does not write `opencode.json` and does not override model or agent
 settings. It replaces only the block between the `taurus:begin` and `taurus:end`
 markers in `AGENTS.md`.
+The managed block records the resolved pack root for commands and reviewers,
+including when `XDG_CONFIG_HOME` selects a custom directory.
 
 ## Use
 

@@ -7,10 +7,9 @@ assumptions.
 
 ## Paths and invocation
 
-- The pack root is `~/.config/opencode/taurus`. The skill root is
-  `~/.config/opencode/skills/taurus`. A shared document that says
-  `~/.claude/taurus` means the pack root, and one that says `~/.claude/skills`
-  means the skill root.
+- The Taurus pack root is `@TAURUS_PACK_ROOT@`. In shared documents, resolve
+  `~/.claude/taurus` to this root and `~/.claude/skills` to its `skills`
+  directory. Quote paths containing spaces when running a command.
 - Load the router with the native `skill` tool using the bare ID `taurus`. The
   workflow commands are `/deliver`, `/verify`, `/panel`, `/taurus-ship`, and
   `/style`. The command body supplies `$ARGUMENTS` to the canonical workflow.

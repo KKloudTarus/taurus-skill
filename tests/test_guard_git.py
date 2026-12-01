@@ -144,7 +144,9 @@ class TestProfiles(GuardTestCase):
             "git checkout -B codex/topic",
             "git switch -c codex/topic",
             "git switch --create codex/topic",
+            "git switch --orphan codex/topic",
             "git worktree add -b codex/topic ../topic",
+            "git worktree add -B codex/topic ../topic",
             "git branch -c main codex/topic",
             "git branch -m main codex/topic",
         ):

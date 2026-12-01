@@ -190,7 +190,7 @@ assert len(found) == 1 and found[0], found
 assert found[0].startswith(r'%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe ')
 script = base64.b64decode(found[0].rsplit(' ', 1)[1], validate=True).decode('utf-16-le')
 assert 'guard-git.py' in script
-assert '--profile codex' in script
+assert \"--profile 'codex'\" in script
 assert 'exit \$LASTEXITCODE' in script
 " "$CODEX_HOME/hooks.json"
 else
@@ -358,6 +358,7 @@ check "opencode command is linked"                  test -L "$opencode_dir/comma
 check "opencode plugin is linked"                   test -L "$opencode_dir/plugins/taurus.ts"
 check "opencode rules block is written"             contains "$opencode_dir/AGENTS.md" "Taurus Delivery Standard"
 check "opencode delta is written"                   contains "$opencode_dir/AGENTS.md" "OpenCode project session"
+check "opencode delta uses the actual config root"  contains "$opencode_dir/AGENTS.md" "$opencode_dir/taurus"
 check "opencode markers are a single block"         test "$(grep -c 'taurus:begin' "$opencode_dir/AGENTS.md")" -eq 1
 check_not "opencode install does not write config"  test -e "$opencode_dir/opencode.json"
 before_agents="$(cat "$opencode_dir/AGENTS.md")"
@@ -377,11 +378,37 @@ unset XDG_CONFIG_HOME
 teardown
 
 setup
+export XDG_CONFIG_HOME="$WORK/custom config"
+opencode_dir="$XDG_CONFIG_HOME/opencode"
+previous="$WORK/old checkout"
+mkdir -p "$opencode_dir/agents" "$opencode_dir/commands" "$previous/compat/opencode/commands"
+touch "$previous/.taurus-skill-source" "$previous/compat/opencode/commands/obsolete.md" "$previous/compat/opencode/commands/verify.md"
+ln -s "$previous" "$opencode_dir/taurus"
+ln -s "$previous/compat/opencode/commands/obsolete.md" "$opencode_dir/commands/obsolete.md"
+ln -s "$previous/compat/opencode/commands/verify.md" "$opencode_dir/commands/verify.md"
+ln -s "$WORK/my-agent.md" "$opencode_dir/agents/qa-verifier.md"
+ln -s "$REPO/compat/opencode/agents/algorithm-verifier.md" "$opencode_dir/agents/security-auditor.md"
+printf 'My reviewer\n' > "$WORK/my-agent.md"
+bash "$REPO/install.sh" --target opencode --no-gitignore >/dev/null 2>&1
+check "opencode migrates an owned command link"     test "$(readlink "$opencode_dir/commands/verify.md")" = "$REPO/compat/opencode/commands/verify.md"
+check_not "opencode prunes an obsolete old checkout link" test -L "$opencode_dir/commands/obsolete.md"
+check "opencode install preserves a user reviewer symlink" test "$(readlink "$opencode_dir/agents/qa-verifier.md")" = "$WORK/my-agent.md"
+check "opencode install preserves a renamed reviewer alias" test "$(readlink "$opencode_dir/agents/security-auditor.md")" = "$REPO/compat/opencode/agents/algorithm-verifier.md"
+bash "$REPO/install.sh" --target opencode --uninstall --no-gitignore >/dev/null 2>&1
+check "opencode uninstall preserves the user reviewer" contains "$opencode_dir/agents/qa-verifier.md" "My reviewer"
+check "opencode uninstall preserves the reviewer alias" test -L "$opencode_dir/agents/security-auditor.md"
+unset XDG_CONFIG_HOME
+teardown
+
+setup
 mkdir -p "$WORK/home"
 export HOME="$WORK/home"
 export XDG_CONFIG_HOME="$WORK/xdg"
 bash "$REPO/install.sh" --target all --no-gitignore --no-githooks >/dev/null 2>&1
 check "all includes the opencode skill"             test -L "$XDG_CONFIG_HOME/opencode/skills/taurus"
+ln -sfn "$WORK/other checkout" "$XDG_CONFIG_HOME/opencode/taurus"
+check_not "all uninstall refuses a foreign opencode root" bash "$REPO/install.sh" --target all --uninstall --no-gitignore >"$WORK/uninstall.log" 2>&1
+check "all uninstall preserves claude after preflight refusal" test -L "$CLAUDE_CONFIG_DIR/skills/taurus"
 unset XDG_CONFIG_HOME
 teardown
 

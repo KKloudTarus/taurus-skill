@@ -485,7 +485,8 @@ class TestOpenCodeCompat(unittest.TestCase):
             self.assertIn("action: shell", raw, path)
             self.assertIn("effect: deny", raw, path)
             self.assertIn("VERDICT", body, path)
-            self.assertIn(f"~/.config/opencode/taurus/agents/{name}.md", body, path)
+            self.assertIn(f"agents/{name}.md` under the Taurus pack root", body, path)
+            self.assertNotIn("~/.config/opencode", body, path)
 
     def test_commands_match_canonical_descriptions(self):
         paths = sorted(glob.glob(os.path.join(ROOT, "compat", "opencode", "commands", "*.md")))
@@ -495,6 +496,8 @@ class TestOpenCodeCompat(unittest.TestCase):
             fields, body = frontmatter(path)
             original, _ = frontmatter(os.path.join(ROOT, "commands", name))
             self.assertEqual(fields.get("description"), original.get("description"), path)
+            self.assertIn(f"commands/{name}` under the Taurus pack root", body, path)
+            self.assertNotIn("~/.config/opencode", body, path)
             self.assertIn("$ARGUMENTS", body, path)
 
     def test_plugin_runs_the_opencode_profile(self):

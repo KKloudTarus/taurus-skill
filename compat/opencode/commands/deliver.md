@@ -2,8 +2,9 @@
 description: Deliver a change under a risk-tiered Taurus workflow, from repository inspection through current verification evidence
 ---
 
-Read `~/.config/opencode/taurus/commands/deliver.md` and follow that workflow.
+Read `commands/deliver.md` under the Taurus pack root in the global OpenCode
+instructions and follow that workflow. Apply the OpenCode path mappings there.
 
-In that file, `$ARGUMENTS` and `${ARGUMENTS...}` mean the workflow scope below.
+Use the arguments below as the workflow scope.
 
 $ARGUMENTS
