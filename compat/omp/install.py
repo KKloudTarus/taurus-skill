@@ -13,7 +13,9 @@ import sys
 import tempfile
 from typing import Iterable
 
-ROOT = Path(__file__).resolve().parents[2]
+ADAPTER = Path(__file__).resolve().parent
+ROOT = ADAPTER.parents[1]
+RULES_DELTA = ADAPTER / "rules-delta.md"
 MANIFEST_VERSION = 1
 MANIFEST_NAME = "taurus-install.json"
 BEGIN = "<!-- taurus:begin - managed by taurus-skill OMP install, edits are overwritten -->"
@@ -76,9 +78,9 @@ def desired_files() -> dict[str, Path]:
     """Map the complete native OMP layout to repository source files."""
     layout = (
         (ROOT / "skills" / "taurus", PurePosixPath(".omp/skills/taurus"), frozenset({".md"})),
-        (ROOT / "compat" / "omp" / "skills", PurePosixPath(".omp/skills"), frozenset({".md"})),
-        (ROOT / "compat" / "omp" / "agents", PurePosixPath(".omp/agents"), frozenset({".md"})),
-        (ROOT / "compat" / "omp" / "commands", PurePosixPath(".omp/commands"), frozenset({".md"})),
+        (ADAPTER / "skills", PurePosixPath(".omp/skills"), frozenset({".md"})),
+        (ADAPTER / "agents", PurePosixPath(".omp/agents"), frozenset({".md"})),
+        (ADAPTER / "commands", PurePosixPath(".omp/commands"), frozenset({".md"})),
         (ROOT / "hooks", PurePosixPath(".omp/taurus/hooks"), frozenset({".py"})),
         (ROOT / "agents", PurePosixPath(".omp/taurus/agents"), frozenset({".md"})),
         (ROOT / "commands", PurePosixPath(".omp/taurus/commands"), frozenset({".md"})),
@@ -91,14 +93,15 @@ def desired_files() -> dict[str, Path]:
                 raise InstallError(f"duplicate managed destination: {target}")
             result[target] = original
 
-    extension = ROOT / "compat" / "omp" / "taurus.ts"
+    extension = ADAPTER / "taurus.ts"
     require_regular(extension, "OMP extension adapter")
     result[".omp/extensions/taurus.ts"] = extension
+    result[".omp/taurus/rules/omp-delta.md"] = RULES_DELTA
     return result
 
 
 def expected_rules_block() -> str:
-    paths = (ROOT / "rules" / "always-on.md", ROOT / "rules" / "omp-delta.md")
+    paths = (ROOT / "rules" / "always-on.md", RULES_DELTA)
     parts = []
     for path in paths:
         require_regular(path, "OMP rule")

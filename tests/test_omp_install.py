@@ -76,7 +76,13 @@ class OmpInstallTests(unittest.TestCase):
         self.assertTrue((omp / "extensions" / "taurus.ts").is_file())
         self.assertTrue((omp / "taurus" / "hooks" / "guard-git.py").is_file())
         self.assertTrue((omp / "taurus" / "agents" / "qa-verifier.md").is_file())
-        self.assertTrue((omp / "taurus" / "commands" / "deliver.md").is_file())
+        commands = {"deliver.md", "panel.md", "style.md", "taurus-ship.md", "verify.md"}
+        self.assertEqual({path.name for path in (omp / "commands").glob("*.md")}, commands)
+        self.assertEqual({path.name for path in (omp / "taurus" / "commands").glob("*.md")}, commands)
+        self.assertEqual(
+            (omp / "taurus" / "rules" / "omp-delta.md").read_bytes(),
+            (self.source / "compat" / "omp" / "rules-delta.md").read_bytes(),
+        )
         self.assertTrue((omp / "taurus" / "rules" / "always-on.md").is_file())
         self.assertFalse((omp / "taurus" / ".taurus-skill-source").exists())
         for untouched in ("config.yml", "models.yml", "auth.json"):
@@ -99,6 +105,18 @@ class OmpInstallTests(unittest.TestCase):
         self.install()
         self.assertIn("Update fixture.", (self.project / ".omp" / "taurus" / "commands" / "deliver.md").read_text(encoding="utf-8"))
         self.assertFalse((self.project / ".omp" / "taurus" / "commands" / "style.md").exists())
+
+    def test_upgrade_removes_the_old_ship_command(self) -> None:
+        command_dirs = (self.source / "commands", self.source / "compat" / "omp" / "commands")
+        for directory in command_dirs:
+            (directory / "taurus-ship.md").rename(directory / "ship.md")
+        self.install()
+        for directory in command_dirs:
+            (directory / "ship.md").rename(directory / "taurus-ship.md")
+        self.install()
+        for directory in (".omp/commands", ".omp/taurus/commands"):
+            self.assertFalse((self.project / directory / "ship.md").exists())
+            self.assertTrue((self.project / directory / "taurus-ship.md").is_file())
 
     def test_native_command_conflict_is_not_overwritten(self) -> None:
         command = self.project / ".omp" / "commands" / "deliver.md"

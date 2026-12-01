@@ -175,7 +175,7 @@ check "codex agents.md has the shared rules"         contains "$CODEX_HOME/AGENT
 check "codex agents.md has the codex delta"          contains "$CODEX_HOME/AGENTS.md" "Codex session"
 check "codex markers are a single block"             test "$(grep -c 'taurus:begin' "$CODEX_HOME/AGENTS.md")" -eq 1
 check "codex hook is wired"                          contains "$CODEX_HOME/hooks.json" "guard-git.py"
-check_not "codex hook has no profile flag"           grep -qF -e "--profile" "$CODEX_HOME/hooks.json"
+check "codex hook uses the codex profile"            grep -qF -e "--profile codex" "$CODEX_HOME/hooks.json"
 check "codex hook matcher covers shell"              contains "$CODEX_HOME/hooks.json" "^(Bash|shell)$"
 if command -v cygpath >/dev/null 2>&1; then
   check "codex hook has a windows command"             python3 -c "
@@ -190,6 +190,7 @@ assert len(found) == 1 and found[0], found
 assert found[0].startswith(r'%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe ')
 script = base64.b64decode(found[0].rsplit(' ', 1)[1], validate=True).decode('utf-16-le')
 assert 'guard-git.py' in script
+assert \"--profile 'codex'\" in script
 assert 'exit \$LASTEXITCODE' in script
 " "$CODEX_HOME/hooks.json"
 else
@@ -341,6 +342,74 @@ else
   check_not "last uninstall clears hooks"            git config --global --get core.hooksPath
 fi
 unset CODEX_HOME
+teardown
+
+# --- OpenCode target ---------------------------------------------------------
+setup
+mkdir -p "$WORK/home"
+export HOME="$WORK/home"
+export XDG_CONFIG_HOME="$WORK/xdg"
+opencode_dir="$XDG_CONFIG_HOME/opencode"
+bash "$REPO/install.sh" --target opencode --no-gitignore --no-githooks >/dev/null 2>&1
+check "opencode root is a symlink to the repo"      test "$(readlink "$opencode_dir/taurus")" = "$REPO"
+check "opencode skill is linked"                    test -L "$opencode_dir/skills/taurus"
+check "opencode agent is linked"                    test -L "$opencode_dir/agents/qa-verifier.md"
+check "opencode command is linked"                  test -L "$opencode_dir/commands/deliver.md"
+check "opencode plugin is linked"                   test -L "$opencode_dir/plugins/taurus.ts"
+check "opencode rules block is written"             contains "$opencode_dir/AGENTS.md" "Taurus Delivery Standard"
+check "opencode delta is written"                   contains "$opencode_dir/AGENTS.md" "OpenCode project session"
+check "opencode delta uses the actual config root"  contains "$opencode_dir/AGENTS.md" "$opencode_dir/taurus"
+check "opencode markers are a single block"         test "$(grep -c 'taurus:begin' "$opencode_dir/AGENTS.md")" -eq 1
+check_not "opencode install does not write config"  test -e "$opencode_dir/opencode.json"
+before_agents="$(cat "$opencode_dir/AGENTS.md")"
+bash "$REPO/install.sh" --target opencode --no-gitignore --no-githooks >/dev/null 2>&1
+check "opencode rules stay byte-stable"             test "$before_agents" = "$(cat "$opencode_dir/AGENTS.md")"
+check "opencode plugin is linked once"              test "$(find "$opencode_dir/plugins" -maxdepth 1 -type l | wc -l)" -eq 1
+bash "$REPO/install.sh" --target opencode --githooks --no-gitignore >"$WORK/oc.out" 2>"$WORK/oc.err"
+rc=$?
+check "opencode rejects githooks"                   test "$rc" -ne 0
+check "opencode explains githooks refusal"          contains "$WORK/oc.err" "not supported with --target opencode"
+bash "$REPO/install.sh" --target opencode --uninstall --no-gitignore >/dev/null 2>&1
+check_not "opencode skill link removed"             test -L "$opencode_dir/skills/taurus"
+check_not "opencode plugin link removed"            test -L "$opencode_dir/plugins/taurus.ts"
+check_not "opencode root removed"                   test -L "$opencode_dir/taurus"
+check_not "opencode rules block removed"            contains "$opencode_dir/AGENTS.md" "taurus:begin"
+unset XDG_CONFIG_HOME
+teardown
+
+setup
+export XDG_CONFIG_HOME="$WORK/custom config"
+opencode_dir="$XDG_CONFIG_HOME/opencode"
+previous="$WORK/old checkout"
+mkdir -p "$opencode_dir/agents" "$opencode_dir/commands" "$previous/compat/opencode/commands"
+touch "$previous/.taurus-skill-source" "$previous/compat/opencode/commands/obsolete.md" "$previous/compat/opencode/commands/verify.md"
+ln -s "$previous" "$opencode_dir/taurus"
+ln -s "$previous/compat/opencode/commands/obsolete.md" "$opencode_dir/commands/obsolete.md"
+ln -s "$previous/compat/opencode/commands/verify.md" "$opencode_dir/commands/verify.md"
+ln -s "$WORK/my-agent.md" "$opencode_dir/agents/qa-verifier.md"
+ln -s "$REPO/compat/opencode/agents/algorithm-verifier.md" "$opencode_dir/agents/security-auditor.md"
+printf 'My reviewer\n' > "$WORK/my-agent.md"
+bash "$REPO/install.sh" --target opencode --no-gitignore >/dev/null 2>&1
+check "opencode migrates an owned command link"     test "$(readlink "$opencode_dir/commands/verify.md")" = "$REPO/compat/opencode/commands/verify.md"
+check_not "opencode prunes an obsolete old checkout link" test -L "$opencode_dir/commands/obsolete.md"
+check "opencode install preserves a user reviewer symlink" test "$(readlink "$opencode_dir/agents/qa-verifier.md")" = "$WORK/my-agent.md"
+check "opencode install preserves a renamed reviewer alias" test "$(readlink "$opencode_dir/agents/security-auditor.md")" = "$REPO/compat/opencode/agents/algorithm-verifier.md"
+bash "$REPO/install.sh" --target opencode --uninstall --no-gitignore >/dev/null 2>&1
+check "opencode uninstall preserves the user reviewer" contains "$opencode_dir/agents/qa-verifier.md" "My reviewer"
+check "opencode uninstall preserves the reviewer alias" test -L "$opencode_dir/agents/security-auditor.md"
+unset XDG_CONFIG_HOME
+teardown
+
+setup
+mkdir -p "$WORK/home"
+export HOME="$WORK/home"
+export XDG_CONFIG_HOME="$WORK/xdg"
+bash "$REPO/install.sh" --target all --no-gitignore --no-githooks >/dev/null 2>&1
+check "all includes the opencode skill"             test -L "$XDG_CONFIG_HOME/opencode/skills/taurus"
+ln -sfn "$WORK/other checkout" "$XDG_CONFIG_HOME/opencode/taurus"
+check_not "all uninstall refuses a foreign opencode root" bash "$REPO/install.sh" --target all --uninstall --no-gitignore >"$WORK/uninstall.log" 2>&1
+check "all uninstall preserves claude after preflight refusal" test -L "$CLAUDE_CONFIG_DIR/skills/taurus"
+unset XDG_CONFIG_HOME
 teardown
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

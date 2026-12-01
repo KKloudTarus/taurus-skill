@@ -15,7 +15,7 @@ GUARD = os.path.join(ROOT, "hooks", "guard-git.py")
 ALLOW, BLOCK = 0, 2
 
 
-def run_guard(command, cwd, tool="Bash", strict=False, env=None):
+def run_guard(command, cwd, tool="Bash", profile=None, strict=False, env=None):
     payload = {
         "tool_name": tool,
         "tool_input": {"command": command},
@@ -23,9 +23,11 @@ def run_guard(command, cwd, tool="Bash", strict=False, env=None):
     }
     if strict:
         payload["taurus_strict"] = True
+    argv = [sys.executable, GUARD]
+    if profile:
+        argv.extend(["--profile", profile])
     proc = subprocess.run(
-        [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
-        timeout=30, env=env,
+        argv, input=json.dumps(payload), capture_output=True, text=True, timeout=30, env=env
     )
     return proc.returncode, proc.stderr
 
@@ -103,6 +105,66 @@ class TestAttribution(GuardTestCase):
     def test_attribution_checked_in_source_repo_too(self):
         open(os.path.join(self.repo, ".taurus-skill-source"), "w").close()
         self.assertBlocked('git commit -m "chore: x\n\nCo-Authored-By: Claude <a@anthropic.com>"')
+
+
+class TestProfiles(GuardTestCase):
+    def profile_blocked(self, command, profile, needle=None):
+        code, err = run_guard(command, self.repo, profile=profile)
+        self.assertEqual(code, BLOCK, f"expected block for {command!r}, stderr={err!r}")
+        if needle:
+            self.assertIn(needle, err)
+
+    def profile_allowed(self, command, profile):
+        code, err = run_guard(command, self.repo, profile=profile)
+        self.assertEqual(code, ALLOW, f"expected allow for {command!r}, stderr={err!r}")
+
+    def test_codex_skips_attribution(self):
+        self.profile_allowed(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "codex",
+        )
+        self.profile_allowed('git commit -m "feat: cache\n\nGenerated with Claude Code"', "codex")
+
+    def test_opencode_skips_attribution(self):
+        self.profile_allowed(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "opencode",
+        )
+        self.profile_allowed('git commit -m "feat: cache\n\nGenerated with Claude Code"', "opencode")
+
+    def test_claude_keeps_attribution(self):
+        self.profile_blocked(
+            'git commit -m "feat: cache\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+            "claude",
+            "AI attribution",
+        )
+
+    def test_codex_blocks_branch_prefix(self):
+        for command in (
+            "git branch codex/topic",
+            "git checkout -b codex/topic",
+            "git checkout -B codex/topic",
+            "git switch -c codex/topic",
+            "git switch --create codex/topic",
+            "git switch --orphan codex/topic",
+            "git worktree add -b codex/topic ../topic",
+            "git worktree add -B codex/topic ../topic",
+            "git branch -c main codex/topic",
+            "git branch -m main codex/topic",
+        ):
+            with self.subTest(command=command):
+                self.profile_blocked(command, "codex", "codex/")
+
+    def test_codex_allows_other_branches_and_deletion(self):
+        self.profile_allowed("git branch feature/topic", "codex")
+        self.profile_allowed("git checkout -b feature/topic", "codex")
+        self.profile_allowed("git branch -d codex/topic", "codex")
+        self.profile_allowed("git branch -m codex/topic clean-topic", "codex")
+        self.profile_allowed("git branch -a", "codex")
+
+    def test_branch_rule_is_codex_only(self):
+        self.profile_allowed("git checkout -b codex/topic", "opencode")
+        self.profile_allowed("git checkout -b codex/topic", "claude")
 
 
 class TestPrivatePaths(GuardTestCase):
@@ -291,6 +353,25 @@ class TestStrictInspection(GuardTestCase):
             self.assertEqual(code, ALLOW, error)
         finally:
             shutil.rmtree(outside, ignore_errors=True)
+
+    def test_strict_mode_recognizes_a_non_repository_in_other_locales(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper = os.path.join(directory, "git")
+            with open(wrapper, "w", encoding="utf-8") as fh:
+                fh.write(
+                    '#!/bin/sh\n'
+                    'if [ "$LC_ALL" = C ]; then\n'
+                    "  printf '%s\\n' 'fatal: not a git repository' >&2\n"
+                    'else\n'
+                    "  printf '%s\\n' 'fatal: kein Git-Repository' >&2\n"
+                    'fi\n'
+                    'exit 128\n'
+                )
+            os.chmod(wrapper, 0o755)
+            environment = dict(os.environ, PATH=directory, LC_ALL="de_DE.UTF-8")
+            code, error = run_guard("git --version", directory, profile="opencode",
+                                    strict=True, env=environment)
+            self.assertEqual(code, ALLOW, error)
 
     def test_normal_non_git_command_is_unaffected(self):
         outside = tempfile.mkdtemp(prefix="guard-nonrepo-")

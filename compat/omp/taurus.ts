@@ -106,7 +106,7 @@ export async function runTaurusGuard(
     };
 
     try {
-        child = spawn(python, [guardPath], {
+        child = spawn(python, [guardPath, "--profile", "omp"], {
             cwd,
             detached: process.platform !== "win32",
             shell: false,

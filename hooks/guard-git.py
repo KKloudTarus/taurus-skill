@@ -7,6 +7,10 @@ Blocks four classes of mistake:
   3. Staging or committing local agent config, including .claude/, .codex/, and .omp/.
   4. Pushing a range whose commits touch those paths.
 
+The Claude and OMP profiles keep the attribution check. The Codex and OpenCode
+profiles skip it because those clients do not add attribution trailers. The Codex
+profile also refuses to create a branch whose name starts with codex/.
+
 Design note. This guard reads a command string that bash and git will each parse by
 their own rules. Three parsers never fully agree, so two things hold here:
 
@@ -25,6 +29,7 @@ Contract: reads the PreToolUse JSON payload on stdin. Exit 0 allows, exit 2 bloc
 and shows stderr to the model.
 """
 
+import argparse
 import json
 import os
 import re
@@ -46,6 +51,10 @@ ATTRIBUTION_PATTERNS = (
     re.compile(r"claude\.ai/code", re.I),
     re.compile(r"\U0001F916"),  # robot face
 )
+
+PROFILE = "claude"
+ATTRIBUTION_ENABLED = True
+CODEX_BRANCH_RULE = False
 
 SHELL_BOUNDARY = set(";\n|&()`")
 
@@ -148,6 +157,7 @@ def repo_root(cwd: str) -> str | None:
         out = subprocess.run(
             ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
             capture_output=True, text=True, timeout=5,
+            env={**os.environ, "LC_ALL": "C"},
         )
     except Exception as exc:
         if STRICT_MODE:
@@ -651,7 +661,10 @@ def is_broad(pathspec: str) -> bool:
 def run_linters(message: str, excerpts: bool) -> str | None:
     """Run both message linters concurrently. Returns findings, or None."""
     here = os.path.dirname(os.path.abspath(__file__))
-    jobs = [("lint-prose.py", ["--profile", "commit"]), ("lint-commit.py", [])]
+    prose = ["--profile", "commit"]
+    if not ATTRIBUTION_ENABLED:
+        prose.append("--no-ai-attribution")
+    jobs = [("lint-prose.py", prose), ("lint-commit.py", [])]
     procs = []
     for script, extra in jobs:
         path = os.path.join(here, script)
@@ -688,14 +701,15 @@ def run_linters(message: str, excerpts: bool) -> str | None:
 
 
 def check_message(message: str, from_file: bool, has_body: bool) -> None:
-    for pattern in ATTRIBUTION_PATTERNS:
-        if pattern.search(message):
-            fail(
-                "BLOCKED by taurus git guard: the commit message carries AI attribution "
-                f"(matched /{pattern.pattern}/).\n"
-                "Rewrite the message with no Claude/Anthropic mention, no Co-Authored-By "
-                "trailer, and no robot emoji. Describe the change and why it was made."
-            )
+    if ATTRIBUTION_ENABLED:
+        for pattern in ATTRIBUTION_PATTERNS:
+            if pattern.search(message):
+                fail(
+                    "BLOCKED by taurus git guard: the commit message carries AI attribution "
+                    f"(matched /{pattern.pattern}/).\n"
+                    "Rewrite the message with no Claude/Anthropic mention, no Co-Authored-By "
+                    "trailer, and no robot emoji. Describe the change and why it was made."
+                )
     if not has_body:
         # Trailers alone. git opens the editor for the subject, which the guard never
         # sees, so the grammar is checked by the repo-side commit-msg hook.
@@ -714,6 +728,51 @@ def check_message(message: str, from_file: bool, has_body: bool) -> None:
 
 
 # --- the check ---------------------------------------------------------------
+
+
+BRANCH_NON_CREATE_FLAGS = {"-d", "-D", "--delete", "-l", "--list",
+                           "--show-current", "-r", "--remotes", "-a", "--all", "-v", "-vv",
+                           "--verbose", "-u", "--set-upstream-to", "--unset-upstream",
+                           "--contains", "--merged", "--no-merged", "--points-at",
+                           "--format", "--sort", "--column", "--no-column",
+                           "--edit-description"}
+
+
+def _flag_value(args: list[str], flags: set[str]) -> str | None:
+    for index, arg in enumerate(args):
+        if arg in flags:
+            return args[index + 1] if index + 1 < len(args) else None
+        for flag in flags:
+            if arg.startswith(flag + "="):
+                return arg.split("=", 1)[1]
+            if len(flag) == 2 and not flag.startswith("--") and arg.startswith(flag) and len(arg) > 2:
+                return arg[2:]
+    return None
+
+
+def codex_branch_violation(sub: str, args: list[str]) -> str | None:
+    """Return the new branch name for known creation forms in the Codex profile."""
+    name = None
+    if sub == "branch":
+        if any(arg in BRANCH_NON_CREATE_FLAGS or arg.split("=", 1)[0] in BRANCH_NON_CREATE_FLAGS
+               for arg in args):
+            return None
+        names = [arg for arg in args if not arg.startswith("-")]
+        if any(arg in {"-c", "-C", "--copy", "--force-copy", "-m", "-M", "--move"} or
+               arg.split("=", 1)[0] in {"--copy", "--force-copy", "--move"}
+               for arg in args):
+            name = names[-1] if names else None
+        else:
+            name = names[0] if names else None
+    elif sub == "checkout":
+        name = _flag_value(args, {"-b", "-B", "--orphan"})
+    elif sub == "switch":
+        name = _flag_value(args, {"-c", "-C", "--create", "--force-create", "--orphan"})
+    elif sub == "worktree" and "add" in args:
+        name = _flag_value(args, {"-b", "-B"})
+    if name and name.lower().startswith("codex/"):
+        return name
+    return None
 
 
 def check(payload: dict) -> None:
@@ -764,6 +823,14 @@ def check(payload: dict) -> None:
                 "Run the underlying git command directly."
             )
         args = prefix + args
+        if CODEX_BRANCH_RULE:
+            branch = codex_branch_violation(sub, args)
+            if branch:
+                fail(
+                    "BLOCKED by taurus git guard: Codex must not create branches with a "
+                    f"`codex/` prefix ({branch}).\n"
+                    "Use a descriptive branch name without the harness name."
+                )
         exempt = is_source_repo(root)
 
         if sub == "commit":
@@ -799,13 +866,14 @@ def check(payload: dict) -> None:
                 check_message(message, parsed.from_file, parsed.has_body)
         elif sub in ("merge", "tag", "revert", "cherry-pick", "notes"):
             message = parse_commit(args, cwd, root).message()
-            for pattern in ATTRIBUTION_PATTERNS:
-                if message.strip() and pattern.search(message):
-                    fail(
-                        "BLOCKED by taurus git guard: the message carries AI attribution "
-                        f"(matched /{pattern.pattern}/).\n"
-                        "Rewrite it with no Claude/Anthropic mention."
-                    )
+            if ATTRIBUTION_ENABLED:
+                for pattern in ATTRIBUTION_PATTERNS:
+                    if message.strip() and pattern.search(message):
+                        fail(
+                            "BLOCKED by taurus git guard: the message carries AI attribution "
+                            f"(matched /{pattern.pattern}/).\n"
+                            "Rewrite it with no Claude/Anthropic mention."
+                        )
 
         if exempt:
             continue
@@ -872,6 +940,16 @@ def check(payload: dict) -> None:
 
 
 def main() -> None:
+    global PROFILE, ATTRIBUTION_ENABLED, CODEX_BRANCH_RULE
+
+    parser = argparse.ArgumentParser(add_help=True)
+    parser.add_argument("--profile", choices=("claude", "codex", "opencode", "omp"),
+                        default="claude")
+    args = parser.parse_args()
+    PROFILE = args.profile
+    ATTRIBUTION_ENABLED = PROFILE in ("claude", "omp")
+    CODEX_BRANCH_RULE = PROFILE == "codex"
+
     payload = read_payload()
     try:
         check(payload)

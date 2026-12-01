@@ -24,7 +24,7 @@ specific paths, invocation syntax, tool names, and execution assumptions.
 - Load the router with `/skill:taurus`, or use `/skill:taurus-deliver`,
   `/skill:taurus-verify`, `/skill:taurus-panel`, `/skill:taurus-ship`, and
   `/skill:taurus-style` followed by the task or scope. Native `/deliver`, `/verify`,
-  `/panel`, `/ship`, and `/style` are aliases for these workflow skills. If an OMP
+  `/panel`, `/taurus-ship`, and `/style` are aliases for these workflow skills. If an OMP
   version reserves an alias as a built-in, use the `/skill:taurus-*` form instead.
 - The orchestrator coordinates: inspect scope, select the tier, delegate
   implementation to the user's executor agent (or OMP's generic task agent),

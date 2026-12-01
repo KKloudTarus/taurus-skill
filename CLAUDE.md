@@ -78,8 +78,16 @@ bash tests/test_install.sh
 Everything in `skills/` is model-invoked on demand.
 
 `./install.sh --target codex` installs the same standard for Codex. The marked
-block in `~/.codex/AGENTS.md` is the shared rules plus `rules/codex-delta.md`.
-Skills land in `~/.agents/skills`, including one stub per command under
-`compat/codex/skills/`. Subagent stubs live in `compat/codex/agents/` and symlink
-into `~/.codex/agents/`. The default target remains Claude, and the installer
-never writes Codex `config.toml`.
+block in `~/.codex/AGENTS.md` is the shared rules plus
+`compat/codex/rules-delta.md`. Skills land in `~/.agents/skills`, including one
+stub per command under `compat/codex/skills/`. Subagent stubs live in
+`compat/codex/agents/` and symlink into `~/.codex/agents/`. The default target
+remains Claude, and the installer never writes Codex `config.toml`. Harness
+adapters live under `compat/<harness>/`, and `docs/targets.md` records the
+matrix and adapter contract.
+
+`./install.sh --target opencode` installs the same standard for OpenCode. The
+marked block in `~/.config/opencode/AGENTS.md` is the shared rules plus
+`compat/opencode/rules-delta.md`. Skills, reviewer adapters, commands, and the
+guard plugin are linked under `~/.config/opencode`. The installer does not write
+`opencode.json`.

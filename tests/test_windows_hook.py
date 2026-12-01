@@ -17,11 +17,11 @@ REPO = Path(__file__).resolve().parents[1]
 GENERATOR = REPO / "hooks" / "windows-hook-command.py"
 
 
-def command_for(python, guard):
-    return subprocess.check_output(
-        [sys.executable, str(GENERATOR), str(python), str(guard)],
-        text=True, encoding="utf-8",
-    ).strip()
+def command_for(python, guard, profile=None):
+    args = [sys.executable, str(GENERATOR), str(python), str(guard)]
+    if profile:
+        args.append(profile)
+    return subprocess.check_output(args, text=True, encoding="utf-8").strip()
 
 
 class TestWindowsCommand(unittest.TestCase):
@@ -69,8 +69,9 @@ class TestWindowsCommand(unittest.TestCase):
             handler = doc["hooks"]["PreToolUse"][0]["hooks"][0]
             self.assertEqual(
                 handler["commandWindows"],
-                command_for(r"C:\fixture space's\python3", r"C:\fixture space's\guard-git.py"),
+                command_for(r"C:\fixture space's\python3", r"C:\fixture space's\guard-git.py", "codex"),
             )
+            self.assertIn("--profile codex", handler["command"])
             subprocess.run(args, env=env, check=True, capture_output=True)
             self.assertEqual(hooks.read_bytes(), original)
             notes = root / "codex" / "AGENTS.md"

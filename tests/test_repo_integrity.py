@@ -336,7 +336,9 @@ def markdown_files():
     targets = []
     for pattern in ("*.md", "skills/*/SKILL.md", "skills/*/references/*.md",
                     "agents/*.md", "commands/*.md", "rules/*.md",
-                    "compat/codex/skills/*/SKILL.md"):
+                    "compat/*/README.md", "compat/*/rules-delta.md",
+                    "compat/*/skills/*/SKILL.md", "compat/*/agents/*.md",
+                    "compat/*/commands/*.md", "docs/*.md"):
         targets.extend(glob.glob(os.path.join(ROOT, pattern)))
     return sorted(targets)
 
@@ -385,6 +387,43 @@ class TestOwnProseIsClean(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, "the pack violates its own writing standard:\n" + proc.stdout)
 
 
+class TestHarnessLayout(unittest.TestCase):
+    def test_every_harness_adapter_has_a_readme(self):
+        adapters = sorted(glob.glob(os.path.join(ROOT, "compat", "*")))
+        self.assertGreaterEqual(len(adapters), 2)
+        for path in adapters:
+            self.assertTrue(os.path.isfile(os.path.join(path, "README.md")), path)
+
+    def test_rules_deltas_live_with_their_harness(self):
+        self.assertFalse(
+            glob.glob(os.path.join(ROOT, "rules", "*-delta.md")),
+            "harness deltas belong under compat/<harness>/rules-delta.md",
+        )
+        for path in glob.glob(os.path.join(ROOT, "compat", "*", "rules-delta.md")):
+            with open(path, encoding="utf-8") as fh:
+                self.assertTrue(fh.readline().startswith("#"), path)
+
+    def test_install_targets_match_adapters(self):
+        with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as fh:
+            source = fh.read()
+        match = re.search(r'case "\$TARGET" in\n\s*([a-z|]+)\)', source)
+        self.assertIsNotNone(match, "cannot find the install target list")
+        targets = set(match.group(1).split("|")) - {"all"}
+        adapters = {
+            os.path.basename(path)
+            for path in glob.glob(os.path.join(ROOT, "compat", "*"))
+            if os.path.isdir(path)
+        }
+        self.assertEqual(targets, adapters)
+
+    def test_targets_doc_names_every_adapter(self):
+        with open(os.path.join(ROOT, "docs", "targets.md"), encoding="utf-8") as fh:
+            body = fh.read().lower()
+        for path in glob.glob(os.path.join(ROOT, "compat", "*")):
+            name = os.path.basename(path)
+            self.assertIn(name, body, f"docs/targets.md does not describe {name}")
+
+
 class TestCodexCompat(unittest.TestCase):
     def test_command_skills_match_their_commands(self):
         skills = sorted(glob.glob(os.path.join(ROOT, "compat", "codex", "skills", "*", "SKILL.md")))
@@ -405,7 +444,8 @@ class TestCodexCompat(unittest.TestCase):
             self.assertIsNotNone(described, path)
             self.assertGreater(len(described.group(1)), 0, path)
             self.assertLessEqual(len(described.group(1)), 500, path)
-            command = directory[len("taurus-"):]
+            # /ship collides with a built-in Claude Code skill, so its command keeps the prefix.
+            command = directory if directory == "taurus-ship" else directory[len("taurus-"):]
             cmd_fields, _ = frontmatter(os.path.join(ROOT, "commands", command + ".md"))
             self.assertEqual(fields.get("description"), cmd_fields.get("description"), path)
 
@@ -425,6 +465,48 @@ class TestCodexCompat(unittest.TestCase):
             self.assertRegex(text, r'(?m)^sandbox_mode = "read-only"\s*$')
             self.assertIsNone(re.search(r"(?m)^model\s*=", text), path)
             self.assertIn(f"agents/{name}.md", text)
+
+
+class TestOpenCodeCompat(unittest.TestCase):
+    def test_agents_match_canonical_contracts(self):
+        paths = sorted(glob.glob(os.path.join(ROOT, "compat", "opencode", "agents", "*.md")))
+        canonical = {os.path.basename(path)[:-3] for path in agents()}
+        self.assertEqual({os.path.basename(path)[:-3] for path in paths}, canonical)
+        for path in paths:
+            name = os.path.basename(path)[:-3]
+            fields, body = frontmatter(path)
+            original, _ = frontmatter(os.path.join(ROOT, "agents", name + ".md"))
+            self.assertEqual(fields.get("description"), original.get("description"), path)
+            self.assertEqual(fields.get("mode"), "subagent", path)
+            with open(path, encoding="utf-8") as fh:
+                raw = fh.read()
+            self.assertIn("permission:", raw, path)
+            self.assertIn("action: edit", raw, path)
+            self.assertIn("action: shell", raw, path)
+            self.assertIn("effect: deny", raw, path)
+            self.assertIn("VERDICT", body, path)
+            self.assertIn(f"agents/{name}.md` under the Taurus pack root", body, path)
+            self.assertNotIn("~/.config/opencode", body, path)
+
+    def test_commands_match_canonical_descriptions(self):
+        paths = sorted(glob.glob(os.path.join(ROOT, "compat", "opencode", "commands", "*.md")))
+        self.assertEqual(len(paths), len(commands()))
+        for path in paths:
+            name = os.path.basename(path)
+            fields, body = frontmatter(path)
+            original, _ = frontmatter(os.path.join(ROOT, "commands", name))
+            self.assertEqual(fields.get("description"), original.get("description"), path)
+            self.assertIn(f"commands/{name}` under the Taurus pack root", body, path)
+            self.assertNotIn("~/.config/opencode", body, path)
+            self.assertIn("$ARGUMENTS", body, path)
+
+    def test_plugin_runs_the_opencode_profile(self):
+        path = os.path.join(ROOT, "compat", "opencode", "plugins", "taurus.ts")
+        with open(path, encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertIn("execute.before", source)
+        self.assertIn("guard-git.py", source)
+        self.assertIn('"opencode"', source)
 
 
 if __name__ == "__main__":
