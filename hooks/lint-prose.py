@@ -192,7 +192,7 @@ def in_source_repo(path: str) -> bool:
         current = parent
 
 
-def scan(text: str, path: str, profile: str) -> list[Finding]:
+def scan(text: str, path: str, profile: str, skip_ai_attribution: bool = False) -> list[Finding]:
     exempt_attribution = profile == "prose" and path != "<stdin>" and in_source_repo(path)
     lines = mask(text)
     masked = "\n".join(lines)
@@ -205,7 +205,7 @@ def scan(text: str, path: str, profile: str) -> list[Finding]:
     for rule in RULES:
         if profile not in rule.profiles or rule.id in COUNTED:
             continue
-        if rule.id == "ai-attribution" and exempt_attribution:
+        if rule.id == "ai-attribution" and (exempt_attribution or skip_ai_attribution):
             continue
         for m in rule.pattern.finditer(masked):
             ln, col = line_of(m.start(), starts)
@@ -341,6 +341,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--label", default="<stdin>")
     ap.add_argument("--profile", default="prose", choices=["prose", "commit"])
     ap.add_argument("--format", default="text", choices=["text", "json"])
+    ap.add_argument("--no-ai-attribution", action="store_true",
+                    help="skip the AI attribution rule for clients that do not emit it")
     ap.add_argument("--no-excerpt", action="store_true",
                     help="report rules without quoting the text")
     ap.add_argument("--severity", default="error", choices=["error", "warn"],
@@ -363,7 +365,7 @@ def main(argv: list[str]) -> int:
 
     findings: list[Finding] = []
     for path, text in inputs:
-        findings.extend(scan(text, path, args.profile))
+        findings.extend(scan(text, path, args.profile, args.no_ai_attribution))
 
     failing = [f for f in findings if args.severity == "warn" or f.severity == ERROR]
 

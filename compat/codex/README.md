@@ -31,7 +31,9 @@ contract remains in `agents/`. The stubs avoid copying either one.
 | global gitignore | the same agent-config entries as the Claude target |
 
 The installer does not write `~/.codex/config.toml` and does not enable commit
-attribution. A non-empty `AGENTS.override.md` hides the global `AGENTS.md`, so the
+attribution. The Codex guard profile skips the attribution check because Codex
+does not add those trailers, and it refuses to create branches with a `codex/`
+prefix. A non-empty `AGENTS.override.md` hides the global `AGENTS.md`, so the
 installer warns and leaves the override in place.
 
 ## Windows hook

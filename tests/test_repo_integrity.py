@@ -337,7 +337,8 @@ def markdown_files():
     for pattern in ("*.md", "skills/*/SKILL.md", "skills/*/references/*.md",
                     "agents/*.md", "commands/*.md", "rules/*.md",
                     "compat/*/README.md", "compat/*/rules-delta.md",
-                    "compat/*/skills/*/SKILL.md", "docs/*.md"):
+                    "compat/*/skills/*/SKILL.md", "compat/*/agents/*.md",
+                    "compat/*/commands/*.md", "docs/*.md"):
         targets.extend(glob.glob(os.path.join(ROOT, pattern)))
     return sorted(targets)
 
@@ -464,6 +465,45 @@ class TestCodexCompat(unittest.TestCase):
             self.assertRegex(text, r'(?m)^sandbox_mode = "read-only"\s*$')
             self.assertIsNone(re.search(r"(?m)^model\s*=", text), path)
             self.assertIn(f"agents/{name}.md", text)
+
+
+class TestOpenCodeCompat(unittest.TestCase):
+    def test_agents_match_canonical_contracts(self):
+        paths = sorted(glob.glob(os.path.join(ROOT, "compat", "opencode", "agents", "*.md")))
+        canonical = {os.path.basename(path)[:-3] for path in agents()}
+        self.assertEqual({os.path.basename(path)[:-3] for path in paths}, canonical)
+        for path in paths:
+            name = os.path.basename(path)[:-3]
+            fields, body = frontmatter(path)
+            original, _ = frontmatter(os.path.join(ROOT, "agents", name + ".md"))
+            self.assertEqual(fields.get("description"), original.get("description"), path)
+            self.assertEqual(fields.get("mode"), "subagent", path)
+            with open(path, encoding="utf-8") as fh:
+                raw = fh.read()
+            self.assertIn("permission:", raw, path)
+            self.assertIn("action: edit", raw, path)
+            self.assertIn("action: shell", raw, path)
+            self.assertIn("effect: deny", raw, path)
+            self.assertIn("VERDICT", body, path)
+            self.assertIn(f"~/.config/opencode/taurus/agents/{name}.md", body, path)
+
+    def test_commands_match_canonical_descriptions(self):
+        paths = sorted(glob.glob(os.path.join(ROOT, "compat", "opencode", "commands", "*.md")))
+        self.assertEqual(len(paths), len(commands()))
+        for path in paths:
+            name = os.path.basename(path)
+            fields, body = frontmatter(path)
+            original, _ = frontmatter(os.path.join(ROOT, "commands", name))
+            self.assertEqual(fields.get("description"), original.get("description"), path)
+            self.assertIn("$ARGUMENTS", body, path)
+
+    def test_plugin_runs_the_opencode_profile(self):
+        path = os.path.join(ROOT, "compat", "opencode", "plugins", "taurus.ts")
+        with open(path, encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertIn("execute.before", source)
+        self.assertIn("guard-git.py", source)
+        self.assertIn('"opencode"', source)
 
 
 if __name__ == "__main__":

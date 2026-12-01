@@ -85,3 +85,9 @@ stub per command under `compat/codex/skills/`. Subagent stubs live in
 remains Claude, and the installer never writes Codex `config.toml`. Harness
 adapters live under `compat/<harness>/`, and `docs/targets.md` records the
 matrix and adapter contract.
+
+`./install.sh --target opencode` installs the same standard for OpenCode. The
+marked block in `~/.config/opencode/AGENTS.md` is the shared rules plus
+`compat/opencode/rules-delta.md`. Skills, reviewer adapters, commands, and the
+guard plugin are linked under `~/.config/opencode`. The installer does not write
+`opencode.json`.
