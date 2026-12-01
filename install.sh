@@ -452,7 +452,7 @@ install_codex() {
   link_into "$REPO/compat/codex/agents" "$CODEX_DIR/agents" '*.toml'
   write_codex_hooks install "$CODEX_DIR/hooks.json" "$root/hooks/guard-git.py" \
     "$(codex_windows_command "$root/hooks/guard-git.py")"
-  write_marked_block "$CODEX_DIR/AGENTS.md" "$REPO/rules/always-on.md" "$REPO/rules/codex-delta.md"
+  write_marked_block "$CODEX_DIR/AGENTS.md" "$REPO/rules/always-on.md" "$REPO/compat/codex/rules-delta.md"
   if [ -s "$override" ]; then
     say "  warning: $override is non-empty, so Codex ignores AGENTS.md"
   fi

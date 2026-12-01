@@ -336,7 +336,8 @@ def markdown_files():
     targets = []
     for pattern in ("*.md", "skills/*/SKILL.md", "skills/*/references/*.md",
                     "agents/*.md", "commands/*.md", "rules/*.md",
-                    "compat/codex/skills/*/SKILL.md"):
+                    "compat/*/README.md", "compat/*/rules-delta.md",
+                    "compat/*/skills/*/SKILL.md", "docs/*.md"):
         targets.extend(glob.glob(os.path.join(ROOT, pattern)))
     return sorted(targets)
 
@@ -383,6 +384,43 @@ class TestOwnProseIsClean(unittest.TestCase):
             [sys.executable, LINT, *targets], capture_output=True, text=True, timeout=120
         )
         self.assertEqual(proc.returncode, 0, "the pack violates its own writing standard:\n" + proc.stdout)
+
+
+class TestHarnessLayout(unittest.TestCase):
+    def test_every_harness_adapter_has_a_readme(self):
+        adapters = sorted(glob.glob(os.path.join(ROOT, "compat", "*")))
+        self.assertGreaterEqual(len(adapters), 2)
+        for path in adapters:
+            self.assertTrue(os.path.isfile(os.path.join(path, "README.md")), path)
+
+    def test_rules_deltas_live_with_their_harness(self):
+        self.assertFalse(
+            glob.glob(os.path.join(ROOT, "rules", "*-delta.md")),
+            "harness deltas belong under compat/<harness>/rules-delta.md",
+        )
+        for path in glob.glob(os.path.join(ROOT, "compat", "*", "rules-delta.md")):
+            with open(path, encoding="utf-8") as fh:
+                self.assertTrue(fh.readline().startswith("#"), path)
+
+    def test_install_targets_match_adapters(self):
+        with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as fh:
+            source = fh.read()
+        match = re.search(r'case "\$TARGET" in\n\s*([a-z|]+)\)', source)
+        self.assertIsNotNone(match, "cannot find the install target list")
+        targets = set(match.group(1).split("|")) - {"all"}
+        adapters = {
+            os.path.basename(path)
+            for path in glob.glob(os.path.join(ROOT, "compat", "*"))
+            if os.path.isdir(path)
+        }
+        self.assertEqual(targets, adapters)
+
+    def test_targets_doc_names_every_adapter(self):
+        with open(os.path.join(ROOT, "docs", "targets.md"), encoding="utf-8") as fh:
+            body = fh.read().lower()
+        for path in glob.glob(os.path.join(ROOT, "compat", "*")):
+            name = os.path.basename(path)
+            self.assertIn(name, body, f"docs/targets.md does not describe {name}")
 
 
 class TestCodexCompat(unittest.TestCase):
