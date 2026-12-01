@@ -78,7 +78,7 @@ attribution.
 | `/deliver <task>` | Risk-tiered delivery from inspection through verification evidence |
 | `/verify [scope]` | Tier-aware checks, reviewers, and a worktree-bound JSON report |
 | `/panel <question>` | 2 to 3 independent agents on a decision, then an unbiased synthesis |
-| `/ship [subject]` | Pre-commit audit, atomic commits, PR body |
+| `/taurus-ship [subject]` | Pre-commit audit, atomic commits, PR body |
 | `/style [files]` | Review prose for natural voice and inspect linter signals |
 
 ## The skill
