@@ -1,8 +1,8 @@
 # Taurus delivery standard
 
-A delivery-standard skill pack for Claude Code and Codex. Install once per machine,
-and every project on that machine gets the same writing standard, engineering
-standard, verification gates, and multi-agent review protocol.
+A delivery-standard skill pack for Claude Code, Codex, OpenCode, and OMP.
+Global targets apply to every project. Install OMP into each project that needs
+the writing standard, engineering standard, verification gates, and review protocol.
 
 ## Targets
 
@@ -14,6 +14,7 @@ under `compat/<harness>/` for its paths, invocation syntax, and agent format.
 | Claude Code | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/claude.md](docs/claude.md) |
 | Codex | global | `$taurus-deliver`, `$taurus-verify`, `$taurus-panel`, `$taurus-ship`, `$taurus-style` | [docs/codex.md](docs/codex.md) |
 | OpenCode | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/opencode.md](docs/opencode.md) |
+| OMP | project | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/omp.md](docs/omp.md) |
 
 `./install.sh --target all` installs every global target. See
 [docs/targets.md](docs/targets.md) for the adapter contract and the canonical
@@ -38,6 +39,7 @@ the install uses symlinks, so no reinstall is needed.
 ./install.sh --target codex   # install for Codex instead of Claude Code
 ./install.sh --target opencode # install for OpenCode
 ./install.sh --target all     # install every global target
+./install.sh --target omp --project /path/to/project
 ```
 
 Existing files are never overwritten. A path that already exists and is not a
@@ -57,6 +59,10 @@ OpenCode uses `compat/opencode/`: native commands, read-only subagent adapters,
 and a plugin that runs the guard before a shell call. The installer writes under
 `~/.config/opencode`, or `$XDG_CONFIG_HOME/opencode`, and does not touch
 `opencode.json`. Restart OpenCode after installing or updating the plugin.
+
+OMP copies its native commands, skills, reviewers, and guard into the selected
+project. Reinstall each project after updating the source clone. See [the OMP
+guide](docs/omp.md) for updates, ownership checks, and the native Windows installer.
 
 ## Commands
 
@@ -124,9 +130,9 @@ Four mechanisms run outside the model's judgment.
 
 **Git guard** (`hooks/guard-git.py`, wired into each target's shell hook). Blocks:
 
-- a commit message carrying AI attribution, a `Co-Authored-By` trailer, or a robot emoji (Claude profile)
+- a commit message carrying AI attribution, a `Co-Authored-By` trailer, or a robot emoji (Claude and OMP profiles)
 - a commit message that breaks Conventional Commits 1.0.0
-- staging, committing, or pushing `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.codex/`
+- staging, committing, or pushing `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.codex/`, `.omp/`, or `.agents/`
 - a broad `git add` that would sweep any of those in
 - a Codex branch whose name starts with `codex/` (Codex profile)
 
@@ -136,7 +142,7 @@ command substitution, a nested shell, an unresolvable alias, a global flag it do
 know, or a message file that does not exist yet. Two spellings always work: one `-m`
 per paragraph, or a message file written in its own command and passed with `-F`.
 
-Claude keeps the attribution check because Claude Code emits those trailers.
+The Claude and OMP profiles keep the attribution check.
 Codex and OpenCode do not, so their profiles run the same guard without it. The
 Codex profile also refuses to create branches with a `codex/` prefix. Git-side
 enforcement in
@@ -214,8 +220,8 @@ should still run its own build, test, lint, and type-check jobs.
 
 Eight suites cover the prose linter, commit linter, gate report, git guard, git
 hooks, installer against an isolated config directory, Windows hook launcher, and
-the pack's own structure. The OpenCode plugin suite runs as well when Node.js 22
-or later is available. The structure suite lints every markdown file in the pack against the
+the pack's own structure. The OpenCode plugin suite uses Node.js 22 or later, or Bun. The OMP extension
+suite requires Bun. The structure suite lints every markdown file in the pack against the
 standard it ships, replays every commit in this repo's history through the commit
 linter, and validates every commit example the documentation prints, so the pack
 cannot violate its own rules.
@@ -232,11 +238,13 @@ hooks/                  guards, linters, shell scanner, gate report writer
 githooks/               optional commit-msg, pre-commit, and pre-push enforcement
 compat/claude/          Claude adapter notes; the target uses the root files
 compat/codex/           Codex TOML agents, command skills, and rules delta
+compat/omp/            project installer, native adapters, and rules delta
 compat/opencode/        OpenCode agents, commands, plugin, and rules delta
 docs/targets.md         harness matrix and the adapter contract
 docs/claude.md          Claude install, commands, and enforcement guide
 docs/codex.md           Codex install, skills, hook trust, and Windows notes
 docs/opencode.md        OpenCode install, commands, reviewers, and plugin guard
-tests/                  the eight suites plus the OpenCode plugin suite
+docs/omp.md             OMP project installation and lifecycle
+tests/                  shared, OpenCode, and OMP suites
 install.sh              installer, updater, uninstaller
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every test in the pack. Exit non-zero on the first failing suite.
+# Run every test in the pack and report all failing suites.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -20,9 +20,13 @@ run_suite "installer"      bash    tests/test_install.sh
 run_suite "windows hook"   python3 tests/test_windows_hook.py
 if command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
   run_suite "opencode plugin" node --test tests/test_opencode_plugin.mjs
+elif command -v bun >/dev/null 2>&1; then
+  run_suite "opencode plugin" bun test ./tests/test_opencode_plugin.mjs
 else
-  printf '\n=== opencode plugin ===\nskipped: Node.js 22 or later not found\n'
+  printf '\n=== opencode plugin ===\nskipped: Node.js 22 or later and Bun were not found\n'
 fi
+run_suite "OMP installer"  python3 tests/test_omp_install.py
+run_suite "OMP extension"  bun test ./tests/test_omp_extension.ts
 run_suite "repo integrity" python3 tests/test_repo_integrity.py
 
 printf '\n'

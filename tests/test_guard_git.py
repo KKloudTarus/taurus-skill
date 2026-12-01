@@ -15,17 +15,19 @@ GUARD = os.path.join(ROOT, "hooks", "guard-git.py")
 ALLOW, BLOCK = 0, 2
 
 
-def run_guard(command, cwd, tool="Bash", profile=None):
-    payload = json.dumps({
+def run_guard(command, cwd, tool="Bash", profile=None, strict=False, env=None):
+    payload = {
         "tool_name": tool,
         "tool_input": {"command": command},
         "cwd": cwd,
-    })
+    }
+    if strict:
+        payload["taurus_strict"] = True
     argv = [sys.executable, GUARD]
     if profile:
         argv.extend(["--profile", profile])
     proc = subprocess.run(
-        argv, input=payload, capture_output=True, text=True, timeout=30
+        argv, input=json.dumps(payload), capture_output=True, text=True, timeout=30, env=env
     )
     return proc.returncode, proc.stderr
 
@@ -184,6 +186,38 @@ class TestPrivatePaths(GuardTestCase):
         self.write(".codex/config.toml", "x\n")
         self.assertBlocked("git add .codex/config.toml", ".codex")
 
+    def test_omp_config_stays_local_through_staging_commit_and_push(self):
+        self.write("nested/.omp/config.yml", "modelRoles: {}\n")
+        self.assertBlocked("git add nested/.omp/config.yml", ".omp")
+        self.assertBlocked("git add -A", ".omp")
+        git(self.repo, "add", "-f", "nested/.omp/config.yml")
+        self.assertBlocked('git commit -m "chore: settings"', "staged tree contains")
+        git(self.repo, "commit", "-qm", "chore: settings")
+        self.assertBlocked("git push origin main", "git rm -r --cached")
+
+    def test_omp_policy_preserves_source_exemption_and_similar_names(self):
+        self.write(".omp-config.yml", "local: false\n")
+        self.assertAllowed("git add .omp-config.yml")
+        self.write(".omp/config.yml", "modelRoles: {}\n")
+        self.write(".taurus-skill-source", "")
+        self.assertAllowed("git add .omp/config.yml")
+
+    def test_agents_directory_stays_local_through_staging_commit_and_push(self):
+        self.write("nested/.agents/skills/local.md", "private\n")
+        self.assertBlocked("git add nested/.agents/skills/local.md", ".agents")
+        self.assertBlocked("git add -A", ".agents")
+        git(self.repo, "add", "-f", "nested/.agents/skills/local.md")
+        self.assertBlocked('git commit -m "chore: settings"', ".agents")
+        git(self.repo, "commit", "-qm", "chore: settings")
+        self.assertBlocked("git push origin main", ".agents")
+
+    def test_agents_source_exemption_and_similar_name(self):
+        self.write(".agents-notes", "public\n")
+        self.assertAllowed("git add .agents-notes")
+        self.write(".agents/skills/local.md", "private\n")
+        self.write(".taurus-skill-source", "")
+        self.assertAllowed("git add .agents/skills/local.md")
+
     def test_shell_tool_is_treated_as_bash(self):
         self.write("CLAUDE.md", "x\n")
         self.assertBlocked("git add CLAUDE.md", tool="shell")
@@ -276,6 +310,76 @@ class TestCommandParsing(GuardTestCase):
             [sys.executable, GUARD], input="not json", capture_output=True, text=True, timeout=30
         )
         self.assertEqual(proc.returncode, ALLOW)
+
+
+class TestStrictInspection(GuardTestCase):
+    def test_strict_mode_blocks_when_bare_git_is_unavailable(self):
+        absolute_git = shutil.which("git")
+        if not absolute_git:
+            self.skipTest("git is required for guard tests")
+        environment = dict(os.environ)
+        environment["PATH"] = tempfile.mkdtemp(prefix="guard-no-git-")
+        try:
+            command = f'"{absolute_git}" status --short'
+            code, error = run_guard(command, self.repo, strict=True, env=environment)
+            self.assertEqual(code, BLOCK, error)
+            self.assertIn("could not be inspected", error)
+
+            code, error = run_guard(command, self.repo, env=environment)
+            self.assertEqual(code, ALLOW, error)
+        finally:
+            shutil.rmtree(environment["PATH"], ignore_errors=True)
+
+    def test_strict_push_blocks_when_range_and_fallback_cannot_be_inspected(self):
+        wrapper_dir = tempfile.mkdtemp(prefix="guard-git-wrapper-")
+        self.addCleanup(shutil.rmtree, wrapper_dir, True)
+        wrapper = os.path.join(wrapper_dir, "git")
+        with open(wrapper, "w") as fh:
+            fh.write('#!/bin/sh\n'
+                     'case " $* " in *" log "*) exit 1;; esac\n'
+                     'exec "$REAL_GIT" "$@"\n')
+        os.chmod(wrapper, 0o755)
+        environment = dict(os.environ, REAL_GIT=shutil.which("git"),
+                           PATH=wrapper_dir + os.pathsep + os.environ.get("PATH", ""))
+        code, error = run_guard("git push origin main", self.repo, strict=True,
+                                env=environment)
+        self.assertEqual(code, BLOCK, error)
+        self.assertIn("required Git inspection", error)
+
+    def test_strict_mode_preserves_a_non_repository_read(self):
+        outside = tempfile.mkdtemp(prefix="guard-nonrepo-")
+        try:
+            code, error = run_guard("git status --short", outside, strict=True)
+            self.assertEqual(code, ALLOW, error)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def test_strict_mode_recognizes_a_non_repository_in_other_locales(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper = os.path.join(directory, "git")
+            with open(wrapper, "w", encoding="utf-8") as fh:
+                fh.write(
+                    '#!/bin/sh\n'
+                    'if [ "$LC_ALL" = C ]; then\n'
+                    "  printf '%s\\n' 'fatal: not a git repository' >&2\n"
+                    'else\n'
+                    "  printf '%s\\n' 'fatal: kein Git-Repository' >&2\n"
+                    'fi\n'
+                    'exit 128\n'
+                )
+            os.chmod(wrapper, 0o755)
+            environment = dict(os.environ, PATH=directory, LC_ALL="de_DE.UTF-8")
+            code, error = run_guard("git --version", directory, profile="opencode",
+                                    strict=True, env=environment)
+            self.assertEqual(code, ALLOW, error)
+
+    def test_normal_non_git_command_is_unaffected(self):
+        outside = tempfile.mkdtemp(prefix="guard-nonrepo-")
+        try:
+            code, error = run_guard("echo hello", outside)
+            self.assertEqual(code, ALLOW, error)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
 
 
 class TestProseInCommitMessages(GuardTestCase):
@@ -554,6 +658,17 @@ class TestPushRefs(GuardTestCase):
         git(self.repo, "add", "-f", "CLAUDE.md")
         git(self.repo, "commit", "-qm", "docs: notes")
         self.assertBlocked("git push -u origin feature", "CLAUDE.md")
+
+    def test_allows_clean_push_when_remote_already_tracks_agents_directory(self):
+        self.add_remote()
+        self.write(".agents/skills/team.md", "team settings\n")
+        git(self.repo, "add", "-f", ".agents/skills/team.md")
+        git(self.repo, "commit", "-qm", "chore: team settings")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.write("src.py", "x = 1\n")
+        git(self.repo, "add", "src.py")
+        git(self.repo, "commit", "-qm", "feat: add src")
+        self.assertAllowed("git push origin main")
 
     def test_blocks_a_merge_commit_that_adds_a_private_path(self):
         """git log --name-only prints nothing for a merge without --cc."""

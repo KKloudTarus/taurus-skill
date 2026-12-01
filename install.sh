@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the Taurus delivery standard into Claude Code, Codex, OpenCode, or all.
+# Install the Taurus delivery standard into a global harness or one OMP project.
 #
 # Symlinks the repo so a `git pull` updates every project. Merges hook wiring
 # and the always-on rules idempotently. Never overwrites a real file, and never
@@ -9,6 +9,8 @@
 #   ./install.sh --target codex    install or update Codex
 #   ./install.sh --target opencode install or update OpenCode
 #   ./install.sh --target all      install every global target
+#   ./install.sh --target omp --project PATH
+#                                 install into one OMP project
 #   ./install.sh --dry-run       print what would change
 #   ./install.sh --uninstall     remove everything this script created
 #   ./install.sh --githooks      opt in to the global core.hooksPath
@@ -32,27 +34,33 @@ DRY_RUN=0
 UNINSTALL=0
 DO_GITIGNORE=1
 DO_GITHOOKS=0
+GITHOOKS_REQUESTED=0
 TARGET="claude"
+PROJECT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    --githooks) DO_GITHOOKS=1; shift ;;
+    --githooks) DO_GITHOOKS=1; GITHOOKS_REQUESTED=1; shift ;;
     --no-gitignore) DO_GITIGNORE=0; shift ;;
     --no-githooks) DO_GITHOOKS=0; shift ;;
     --target)
       [ $# -ge 2 ] || { echo "missing value for --target" >&2; exit 2; }
       TARGET="$2"; shift 2 ;;
     --target=*) TARGET="${1#--target=}"; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --project)
+      [ $# -ge 2 ] || { echo "missing value for --project" >&2; exit 2; }
+      PROJECT="$2"; shift 2 ;;
+    --project=*) PROJECT="${1#--project=}"; shift ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
 done
 
 case "$TARGET" in
-  claude|codex|opencode|all) ;;
-  *) echo "unknown target: $TARGET (expected claude, codex, opencode, or all)" >&2; exit 2 ;;
+  claude|codex|opencode|omp|all) ;;
+  *) echo "unknown target: $TARGET (expected claude, codex, opencode, omp, or all)" >&2; exit 2 ;;
 esac
 
 if [ "$TARGET" = "opencode" ] && [ "$DO_GITHOOKS" = 1 ]; then
@@ -74,6 +82,28 @@ want() {
 require() {
   command -v "$1" >/dev/null 2>&1 || { echo "missing required tool: $1" >&2; exit 1; }
 }
+if [ "$UNINSTALL" = 0 ] && [ ! -f "$REPO/.taurus-skill-source" ]; then
+  echo "refusing to install: $REPO is not the taurus-skill repo" >&2
+  exit 1
+fi
+
+if [ "$TARGET" = "omp" ]; then
+  [ -n "$PROJECT" ] || { echo "--target omp requires --project PATH" >&2; exit 2; }
+  [ "$GITHOOKS_REQUESTED" = 0 ] || { echo "--githooks is not supported with --target omp" >&2; exit 2; }
+  OMP_PYTHON="${TAURUS_PYTHON:-python3}"
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*)
+      OMP_PYTHON="${TAURUS_PYTHON:-python}"
+      if command -v cygpath >/dev/null 2>&1; then PROJECT="$(cygpath -w "$PROJECT")"; fi
+      ;;
+  esac
+  require "$OMP_PYTHON"
+  OMP_ARGS=(--project "$PROJECT")
+  if [ "$DRY_RUN" = 1 ]; then OMP_ARGS+=(--dry-run); fi
+  if [ "$UNINSTALL" = 1 ]; then OMP_ARGS+=(--uninstall); fi
+  exec "$OMP_PYTHON" "$REPO/compat/omp/install.py" "${OMP_ARGS[@]}"
+fi
+[ -z "$PROJECT" ] || { echo "--project is only supported with --target omp" >&2; exit 2; }
 require python3
 require git
 
@@ -603,11 +633,6 @@ say "  source: $REPO"
 want claude && say "  claude:   $CLAUDE_DIR"
 want codex && say "  codex:    $CODEX_DIR"
 want opencode && say "  opencode: $OPENCODE_DIR"
-
-if [ ! -f "$REPO/.taurus-skill-source" ]; then
-  echo "refusing to install: $REPO is not the taurus-skill repo" >&2
-  exit 1
-fi
 
 want claude && assert_link_root "$CLAUDE_DIR/taurus"
 want codex && assert_link_root "$CODEX_DIR/taurus"
