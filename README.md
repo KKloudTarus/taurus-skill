@@ -1,8 +1,22 @@
 # Taurus delivery standard
 
-A global Claude Code skill pack. Install once per machine, and every project on that
-machine gets the same writing standard, engineering standard, verification gates,
-and multi-agent review protocol.
+A delivery-standard skill pack for Claude Code and Codex. Install once per machine,
+and every project on that machine gets the same writing standard, engineering
+standard, verification gates, and multi-agent review protocol.
+
+## Targets
+
+The root directories hold the canonical content. Each harness gets a thin adapter
+under `compat/<harness>/` for its paths, invocation syntax, and agent format.
+
+| Harness | Install scope | Commands | Guide |
+|---|---|---|---|
+| Claude Code | global | `/deliver`, `/verify`, `/panel`, `/taurus-ship`, `/style` | [docs/claude.md](docs/claude.md) |
+| Codex | global | `$taurus-deliver`, `$taurus-verify`, `$taurus-panel`, `$taurus-ship`, `$taurus-style` | [docs/codex.md](docs/codex.md) |
+
+`./install.sh --target all` installs every global target. See
+[docs/targets.md](docs/targets.md) for the adapter contract and the canonical
+content map.
 
 ## Install
 
@@ -21,55 +35,21 @@ the install uses symlinks, so no reinstall is needed.
 ./install.sh --no-gitignore   # skip the global gitignore entries
 ./install.sh --uninstall      # remove everything the installer created
 ./install.sh --target codex   # install for Codex instead of Claude Code
-./install.sh --target all     # install both
+./install.sh --target all     # install both global targets
 ```
-
-What it touches, all idempotently:
-
-| Target | Change |
-|---|---|
-| `~/.claude/taurus` | symlink to this repo |
-| `~/.claude/skills/taurus` | symlink to the one skill |
-| `~/.claude/agents/*.md` | symlink per agent |
-| `~/.claude/commands/*.md` | symlink per command |
-| `~/.claude/settings.json` | adds one `PreToolUse` Bash hook, preserving existing hooks |
-| `~/.claude/CLAUDE.md` | replaces the block between the `taurus:begin` and `taurus:end` markers |
-| global gitignore | adds `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.codex/` |
-| global `core.hooksPath` | unchanged by default; `--githooks` points it at `githooks/` |
-| | Opt-in hooks chain back to each repo's own `.git/hooks/<name>` |
 
 Existing files are never overwritten. A path that already exists and is not a
 symlink is skipped with a message. Reinstalling prunes symlinks into the repo that
 no longer resolve, so a rename or a consolidation leaves nothing stale behind.
 
-Codex uses the same source files through `--target codex`. `git pull` still updates
-policy, because the installed entries are symlinks. Codex has no custom slash
-commands, so each command is a skill invoked as `$taurus-verify` and the other four
-names. Subagents are TOML stubs that point back at `agents/*.md`. The installer does
-not write `~/.codex/config.toml`. On Windows the hook command is stored as
-`commandWindows`, because Codex runs hooks with cmd.exe. The Windows command uses
-Windows PowerShell's `-EncodedCommand` to pass installed paths without cmd.exe
-quoting, including spaces and Unicode. It forwards the JSON payload as UTF-8 and
-preserves the guard's exit code. The launcher uses the system PowerShell path under
-`%SystemRoot%`, which must not contain spaces. Reinstall with `--target codex` to
-update existing hook wiring, then review and trust the changed hook definition in
-Codex.
-
-| Target | Change |
-|---|---|
-| `~/.codex/taurus` | symlink to this repo (`CODEX_HOME` overrides the directory) |
-| `~/.agents/skills/taurus` | symlink to the one skill |
-| `~/.agents/skills/taurus-*` | one skill stub per command |
-| `~/.codex/agents/*.toml` | symlink per subagent |
-| `~/.codex/AGENTS.md` | shared rules, then `rules/codex-delta.md`, between the same markers |
-| `~/.codex/hooks.json` | one `PreToolUse` hook for `Bash` and `shell`, preserving existing hooks |
-| global gitignore | same entries as the Claude install |
-
-A non-empty `AGENTS.override.md` hides the global `AGENTS.md`. The installer warns
-and leaves the override in place. Trust the new hook in `/hooks` before Codex will
-run it. Commit rules do not change: `AGENTS.md` stays uncommitted, and `.codex/`
-is blocked the same way `.claude/` is. The installer does not enable commit
-attribution.
+Claude Code installs from the root directories directly. Codex uses the same
+source files through `compat/codex/`: commands become skills, and subagents become
+read-only TOML stubs that point back at `agents/*.md`. The installer does not write
+`~/.codex/config.toml`. The Codex hook has a separate Windows command because
+Codex runs hooks with cmd.exe; it uses PowerShell `-EncodedCommand` to pass
+installed paths without quoting problems. Reinstall with `--target codex` to update
+existing hook wiring, then review and trust the changed hook definition in
+`/hooks`.
 
 ## Commands
 
@@ -86,19 +66,18 @@ attribution.
 One skill, `taurus`, so the picker shows one entry. Its `SKILL.md` carries the rules
 that apply to every task and routes to the reference that carries the depth.
 
-Claude sees the skill name and description during selection. It loads the router only
-when Taurus applies, then reads the engineering baseline and the smallest set of
-references required by the actual risk. It does not preload the reference directory.
-Engineering work reports that choice once:
+The client loads the router only when Taurus applies, then reads the engineering
+baseline and the smallest set of references required by the actual risk. It does
+not preload the reference directory. Engineering work reports that choice once:
 
 ```text
 TAURUS ROUTE: tier=1; refs=engineering-baseline,infrastructure-delivery; review=agents
 ```
 
-Review cost follows the same tier. Tier 0 uses the full panel, tier 1 uses the matched
-reviewer and only necessary specialists, and tier 2 stays with focused checks and
-self-review. An extra panel requires an explicit request, a hard-to-reverse decision,
-or unresolved material evidence.
+Review cost follows the same tier. Tier 0 uses the full panel, tier 1 uses the
+matched reviewer and only necessary specialists, and tier 2 stays with focused
+checks and self-review. An extra panel requires an explicit request, a
+hard-to-reverse decision, or unresolved material evidence.
 
 | Reference | Covers |
 |---|---|
@@ -221,22 +200,28 @@ should still run its own build, test, lint, and type-check jobs.
 ./run-tests.sh
 ```
 
-Seven suites: the prose linter, commit linter, gate report, git guard, git hooks,
-installer against an isolated config directory, and the pack's own structure. The structure
-suite lints every markdown file in the pack against the standard it ships, replays
-every commit in this repo's history through the commit linter, and validates every
-commit example the documentation prints, so the pack cannot violate its own rules.
+Eight suites: the prose linter, commit linter, gate report, git guard, git hooks,
+installer against an isolated config directory, Windows hook launcher, and the pack's
+own structure. The structure suite lints every markdown file in the pack against the
+standard it ships, replays every commit in this repo's history through the commit
+linter, and validates every commit example the documentation prints, so the pack
+cannot violate its own rules.
 
 ## Layout
 
 ```
-rules/always-on.md      merged into ~/.claude/CLAUDE.md, applies to every session
+rules/always-on.md      merged into every target's instruction file
 skills/taurus/SKILL.md  the one model-invoked skill, a router plus the core rules
 skills/taurus/references/  the depth, read on demand, invisible to the picker
-agents/<name>.md        specialist subagents
-commands/<name>.md      slash commands
+agents/<name>.md        the ten canonical reviewer contracts
+commands/<name>.md      the canonical workflow prompts
 hooks/                  guards, linters, shell scanner, gate report writer
 githooks/               optional commit-msg, pre-commit, and pre-push enforcement
+compat/claude/          Claude adapter notes; the target uses the root files
+compat/codex/           Codex TOML agents, command skills, and rules delta
+docs/targets.md         harness matrix and the adapter contract
+docs/claude.md          Claude install, commands, and enforcement guide
+docs/codex.md           Codex install, skills, hook trust, and Windows notes
 tests/                  the eight suites
 install.sh              installer, updater, uninstaller
 ```
