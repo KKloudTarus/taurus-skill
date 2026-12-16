@@ -509,5 +509,23 @@ class TestOpenCodeCompat(unittest.TestCase):
         self.assertIn('"opencode"', source)
 
 
+class TestGuardSpawnOptions(unittest.TestCase):
+    def test_js_guard_spawns_hide_their_console_windows(self):
+        for rel in (
+            os.path.join("compat", "opencode", "plugins", "taurus.ts"),
+            os.path.join("compat", "omp", "taurus.ts"),
+        ):
+            path = os.path.join(ROOT, rel)
+            with open(path, encoding="utf-8") as fh:
+                source = fh.read()
+            match = re.search(
+                r"spawn\(python,\s*\[[^\]]*\],\s*\{(?P<options>.*?)\}\)",
+                source,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(match, rel)
+            self.assertRegex(match.group("options"), r"windowsHide:\s*true", rel)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
