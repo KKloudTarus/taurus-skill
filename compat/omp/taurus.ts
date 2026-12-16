@@ -111,6 +111,7 @@ export async function runTaurusGuard(
             detached: process.platform !== "win32",
             shell: false,
             stdio: ["pipe", "pipe", "pipe"],
+            windowsHide: true,
         });
     } catch {
         finish(rejection("Taurus guard could not start; Bash was blocked."));
